@@ -93,21 +93,6 @@
    "source": "Mohanty & Measey 2018 PeerJ 6:e5698; ASW"
   },
   {
-   "common": "Doria's Frog",
-   "sci": "Limnonectes doriae",
-   "authority": "(Boulenger, 1887)",
-   "order": "Anura",
-   "family": "Dicroglossidae",
-   "group": "frog",
-   "range": "Andaman",
-   "tag": "?",
-   "venom": "non",
-   "toxic": "non",
-   "iucn": "LC",
-   "notes": "Old Andaman records shown to be misidentified Minervarya; genus likely absent from Andamans.",
-   "source": "Garg et al. 2022 Vertebrate Zoology 72:169-199"
-  },
-  {
    "common": "Hasche's Frog",
    "sci": "Limnonectes hascheanus",
    "authority": "(Stoliczka, 1870)",
@@ -135,7 +120,7 @@
    "toxic": "non",
    "iucn": "NE",
    "notes": "Largest Nicobar frog; type locality Great Nicobar, also western Sumatra.",
-   "source": "Harikrishnan & Vasudevan 2018 Alytes 36; Wikipedia (L. shompenorum)"
+   "source": "Harikrishnan & Vasudevan 2018 Alytes 36; (L. shompenorum)"
   },
   {
    "common": "Agricultural Cricket Frog",
@@ -195,7 +180,7 @@
    "toxic": "non",
    "iucn": "EN",
    "notes": "Syn. Fejervarya nicobariensis; central and northern Nicobars; sister to M. charlesdarwini.",
-   "source": "ASW; Garg et al. 2022; Wikipedia (M. nicobariensis)"
+   "source": "ASW; Garg et al. 2022; (M. nicobariensis)"
   },
   {
    "common": "Andaman Balloon Frog",
@@ -226,6 +211,21 @@
    "iucn": "DD",
    "notes": "Type locality Mayabunder; M. fissipes group; breeds in temporary pools.",
    "source": "ASW M. chakrapanii entry; Pillai 1977 Proc. Indian Acad. Sci. B 86"
+  },
+  {
+   "order": "Anura",
+   "venom": "non",
+   "toxic": "non",
+   "iucn": "LC",
+   "authority": "(Boulenger, 1890)",
+   "common": "Burmese Chorus Frog",
+   "sci": "Micryletta inornata",
+   "family": "Microhylidae",
+   "group": "frog",
+   "range": "Andaman",
+   "tag": "?",
+   "notes": "A single tentative record from South Point, South Andaman (Harikrishnan & Vasudevan 2018).",
+   "source": "Amphibian Species of the World (2026); Harikrishnan & Vasudevan 2018, Alytes 36"
   },
   {
    "common": "Nicobar Narrow-mouthed Frog",
@@ -304,7 +304,7 @@
   },
   {
    "common": "Striped Bubble-nest Frog",
-   "sci": "Rohanixalus vittatus",
+   "sci": "Feihyla vittata",
    "authority": "(Boulenger, 1887)",
    "order": "Anura",
    "family": "Rhacophoridae",
@@ -314,8 +314,8 @@
    "venom": "non",
    "toxic": "non",
    "iucn": "LC",
-   "notes": "Syn. Feihyla/Chiromantis vittatus; first Andaman record 2020 (Middle & North Andaman).",
-   "source": "Biju et al. 2020 (Rohanixalus description, Zenodo 4425398)"
+   "notes": "Placed in Rohanixalus by Biju et al. 2020; Amphibian Species of the World (2026) keeps it in Feihyla. Andaman Islands (Middle & North Andaman).",
+   "source": "Amphibian Species of the World 6.2 (2026); Biju et al. 2020"
   },
   {
    "common": "Loggerhead Sea Turtle",
@@ -393,19 +393,19 @@
    "source": "Murugan review; WII; A&N Forest Dept list"
   },
   {
-   "common": "Southeast Asian Box Turtle",
+   "common": "Nicobar Box Turtle (amboinensis complex)",
    "sci": "Cuora amboinensis",
    "authority": "(Riche in Daudin, 1801)",
    "order": "Testudines",
    "family": "Geoemydidae",
    "group": "turtle",
    "range": "Nicobar",
-   "tag": "",
+   "tag": "?",
    "venom": "non",
    "toxic": "non",
    "iucn": "EN",
-   "notes": "Freshwater; Car Nicobar and other Nicobar islands",
-   "source": "Car Nicobar Cuora amboinensis paper (ResearchGate 2023); IUCN TFTSG account"
+   "notes": "Blanck et al. 2023 restricted C. amboinensis to Indonesia/Philippines; Indian records belong to C. couro or C. lineata. The Nicobar population needs re-identification.",
+   "source": "Reptile Database (2026, after Blanck et al. 2023); Car Nicobar record (2023)"
   },
   {
    "common": "Indian Flapshell Turtle",
@@ -529,7 +529,7 @@
   },
   {
    "common": "Short-tailed Bay Island Forest Lizard",
-   "sci": "Coryphophylax brevicaudus",
+   "sci": "Coryphophylax brevicauda",
    "authority": "Harikrishnan, Vasudevan, Chandramouli, Choudhury, Dutta & Das, 2012",
    "order": "Squamata",
    "family": "Agamidae",
@@ -539,7 +539,7 @@
    "venom": "non",
    "toxic": "non",
    "iucn": "NE",
-   "notes": "Described from the Andaman Islands (Harikrishnan et al. 2012).",
+   "notes": "Described from the Andaman Islands (Harikrishnan et al. 2012). Spelling per Reptile Database (2026).",
    "source": "Harikrishnan et al. 2012, Zootaxa 3451; Reptile Database"
   },
   {
@@ -646,6 +646,21 @@
    "iucn": "NE",
    "notes": "Great and Little Nicobar",
    "source": "Chandramouli 2020, AJCB 9(1): 3-10"
+  },
+  {
+   "order": "Squamata",
+   "venom": "non",
+   "toxic": "non",
+   "iucn": "DD",
+   "authority": "(Stoliczka, 1873)",
+   "common": "Wicks's Day Gecko",
+   "sci": "Cnemaspis wicksi",
+   "family": "Gekkonidae",
+   "group": "gecko",
+   "range": "Andaman",
+   "tag": "A",
+   "notes": "Rock- and tree-dwelling day gecko; type locality Preparis Island (lectotype).",
+   "source": "Reptile Database (2026); Das 1999"
   },
   {
    "common": "Adler's Bent-toed Gecko",
@@ -766,6 +781,21 @@
    "iucn": "NE",
    "notes": "Andaman Islands; formerly a synonym of G. smithii",
    "source": "Andaman giant gecko notes; RepFocus Gekko page"
+  },
+  {
+   "order": "Squamata",
+   "venom": "non",
+   "toxic": "non",
+   "iucn": "LC",
+   "authority": "(Stejneger, 1902)",
+   "common": "Kuhl's Flying Gecko",
+   "sci": "Gekko kuhli",
+   "family": "Gekkonidae",
+   "group": "gecko",
+   "range": "Nicobar",
+   "tag": "",
+   "notes": "Syn. Ptychozoon kuhli; skin flaps for gliding; Nicobar Islands.",
+   "source": "Reptile Database (2026)"
   },
   {
    "common": "Brooke's House Gecko",
@@ -975,7 +1005,7 @@
    "toxic": "non",
    "iucn": "LC",
    "notes": "Type locality Camorta; also SE Asia",
-   "source": "Reptile Database / Wikipedia account"
+   "source": "Reptile Database / account"
   },
   {
    "common": "Tytler's Sun Skink",
@@ -991,6 +1021,21 @@
    "iucn": "NE",
    "notes": "Andaman Islands only",
    "source": "RepFocus Eutropis page"
+  },
+  {
+   "order": "Squamata",
+   "venom": "non",
+   "toxic": "non",
+   "iucn": "LC",
+   "authority": "(Boulenger, 1887)",
+   "common": "Rough-scaled Sun Skink",
+   "sci": "Eutropis rudis",
+   "family": "Scincidae",
+   "group": "skink",
+   "range": "Nicobar",
+   "tag": "",
+   "notes": "Sundaic skink reaching the Nicobar Islands.",
+   "source": "Reptile Database (2026)"
   },
   {
    "common": "Nicobar Lipinia",
@@ -1020,7 +1065,22 @@
    "toxic": "non",
    "iucn": "LC",
    "notes": "Forest floor",
-   "source": "Wikipedia/IUCN account; Herpetofauna of A&N (2018)"
+   "source": "IUCN account; Herpetofauna of A&N (2018)"
+  },
+  {
+   "order": "Squamata",
+   "venom": "non",
+   "toxic": "non",
+   "iucn": "DD",
+   "authority": "(Steindachner, 1867)",
+   "common": "Nicobar Ground Skink",
+   "sci": "Scincella macrotis",
+   "family": "Scincidae",
+   "group": "skink",
+   "range": "Nicobar",
+   "tag": "N",
+   "notes": "Known from the type series; Nicobar Islands.",
+   "source": "Reptile Database (2026)"
   },
   {
    "common": "Bowring's Supple Skink",
@@ -1128,21 +1188,6 @@
    "source": "Tiwari 1992 JBNHS 89(3):383 (first record, Great Nicobar); Sivaperuman et al. 2023 Ecol. Genet. Genomics (molecular phylogeny, A&N population); seen as search excerpts"
   },
   {
-   "common": "Common Sand Boa",
-   "sci": "Eryx conicus",
-   "authority": "(Schneider, 1801)",
-   "order": "Squamata",
-   "family": "Erycidae",
-   "group": "snake",
-   "range": "Andaman",
-   "tag": "?",
-   "venom": "non",
-   "toxic": "non",
-   "iucn": "LC",
-   "notes": "Treated as an unsubstantiated old record",
-   "source": "Chandramouli 2022, Zootaxa 5209(3)"
-  },
-  {
    "common": "Little File Snake",
    "sci": "Acrochordus granulatus",
    "authority": "(Schneider, 1799)",
@@ -1186,6 +1231,21 @@
    "iucn": "LC",
    "notes": "Mangroves and creeks",
    "source": "Chandramouli 2022; Vijayakumar & David 2006"
+  },
+  {
+   "order": "Squamata",
+   "venom": "mild",
+   "toxic": "non",
+   "iucn": "LC",
+   "authority": "(Boie, 1827)",
+   "common": "Rainbow Water Snake",
+   "sci": "Hypsiscopus plumbeus",
+   "family": "Homalopsidae",
+   "group": "snake",
+   "range": "Nicobar",
+   "tag": "",
+   "notes": "Syn. Enhydris plumbea; freshwater and paddy.",
+   "source": "Reptile Database (2026)"
   },
   {
    "common": "Gerard's Water Snake",
@@ -1278,6 +1338,21 @@
    "source": "Chandramouli 2022, Zootaxa 5209(3)"
   },
   {
+   "order": "Squamata",
+   "venom": "non",
+   "toxic": "non",
+   "iucn": "LC",
+   "authority": "(Boie, 1827)",
+   "common": "Red-tailed Racer",
+   "sci": "Gonyosoma oxycephalum",
+   "family": "Colubridae",
+   "group": "snake",
+   "range": "Andaman",
+   "tag": "",
+   "notes": "Arboreal green rat snake; Andaman Islands.",
+   "source": "Reptile Database (2026)"
+  },
+  {
    "common": "Andaman Bronzeback",
    "sci": "Dendrelaphis andamanensis",
    "authority": "(Anderson, 1871)",
@@ -1309,7 +1384,7 @@
   },
   {
    "common": "Camorta Stripe-necked Snake",
-   "sci": "Gongylosoma nicobariense",
+   "sci": "Gongylosoma nicobariensis",
    "authority": "(Stoliczka, 1870)",
    "order": "Squamata",
    "family": "Colubridae",
@@ -1354,7 +1429,7 @@
   },
   {
    "common": "Malayan Banded Wolf Snake",
-   "sci": "Lycodon subcinctus",
+   "sci": "Dinodon subcinctus",
    "authority": "Boie, 1827",
    "order": "Squamata",
    "family": "Colubridae",
@@ -1364,8 +1439,8 @@
    "venom": "non",
    "toxic": "non",
    "iucn": "LC",
-   "notes": "Recorded from six islands of the Nancowry (central Nicobar) group. The Great Nicobar 'subcinctus' records are now L. irwini (2025), so the identity of central Nicobar populations needs re-checking.",
-   "source": "Vijayakumar & David 2006 Hamadryad 30 (Nancowry group); Harikrishnan et al. 2010 JoTT (Great Nicobar specimen); Naveen et al. 2025 Evol. Syst. 9(2) (L. irwini restricted to Great Nicobar); seen as search excerpts"
+   "notes": "Old Nancowry-group records (Vijayakumar & David 2006); Great Nicobar records are now Lycodon irwini (Naveen et al. 2025). The Reptile Database places subcinctus in Dinodon and does not list the Nicobars, so treat as unconfirmed.",
+   "source": "Vijayakumar & David 2006, Hamadryad 30; Naveen et al. 2025, Evol. Syst. 9; Reptile Database (2026)"
   },
   {
    "common": "Tiwari's Wolf Snake",
@@ -1398,6 +1473,21 @@
    "source": "Vijayakumar & David 2006; IRCF Reptiles & Amphibians 2020 note"
   },
   {
+   "order": "Squamata",
+   "venom": "non",
+   "toxic": "non",
+   "iucn": "DD",
+   "authority": "(Günther, 1868)",
+   "common": "Two-striped Many-toothed Snake",
+   "sci": "Sibynophis bistrigatus",
+   "family": "Colubridae",
+   "group": "snake",
+   "range": "Nicobar",
+   "tag": "",
+   "notes": "Rare; Myanmar and the Nicobar Islands.",
+   "source": "Reptile Database (2026)"
+  },
+  {
    "common": "Indian Rat Snake",
    "sci": "Ptyas mucosa",
    "authority": "(Linnaeus, 1758)",
@@ -1428,19 +1518,19 @@
    "source": "Chandramouli 2022, Zootaxa 5209(3)"
   },
   {
-   "common": "Nicobar Keelback",
-   "sci": "Hebius nicobariensis",
-   "authority": "(Sclater, 1891)",
    "order": "Squamata",
-   "family": "Natricidae",
-   "group": "snake",
-   "range": "Nicobar",
-   "tag": "?",
    "venom": "non",
    "toxic": "non",
-   "iucn": "DD",
-   "notes": "Shown to be a junior synonym of the American Thamnophis saurita (mislabelled specimen)",
-   "source": "Zootaxa 5285(1) 2023 note; IUCN entry"
+   "iucn": "LC",
+   "authority": "(Linnaeus, 1758)",
+   "common": "Buff-striped Keelback",
+   "sci": "Amphiesma stolatum",
+   "family": "Natricidae",
+   "group": "snake",
+   "range": "Andaman",
+   "tag": "?",
+   "notes": "The Reptile Database lists the Andamans with a query.",
+   "source": "Reptile Database (2026)"
   },
   {
    "common": "Triangle Keelback",
@@ -1455,7 +1545,7 @@
    "toxic": "non",
    "iucn": "LC",
    "notes": "Nicobar Islands",
-   "source": "Reptile Database / Wikipedia account; Vijayakumar & David 2006"
+   "source": "Reptile Database / account; Vijayakumar & David 2006"
   },
   {
    "common": "Andaman Krait",
@@ -1488,6 +1578,21 @@
    "source": "Herpetofauna of A&N (2018) checklist"
   },
   {
+   "order": "Squamata",
+   "venom": "venomous",
+   "toxic": "non",
+   "iucn": "LC",
+   "authority": "(Gray, 1849)",
+   "common": "Jerdon's Sea Snake",
+   "sci": "Hydrophis jerdonii",
+   "family": "Elapidae",
+   "group": "snake",
+   "range": "Andaman & Nicobar",
+   "tag": "M",
+   "notes": "Syn. Kerilia jerdonii; Andaman Sea.",
+   "source": "Reptile Database (2026)"
+  },
+  {
    "common": "Short Sea Snake",
    "sci": "Hydrophis curtus",
    "authority": "(Shaw, 1802)",
@@ -1500,11 +1605,11 @@
    "toxic": "non",
    "iucn": "LC",
    "notes": "Syn. Lapemis curtus",
-   "source": "Reptile Database / Wikipedia range"
+   "source": "Reptile Database / range"
   },
   {
    "common": "Cantor's Small-headed Sea Snake",
-   "sci": "Hydrophis cantoris",
+   "sci": "Microcephalophis cantoris",
    "authority": "Günther, 1864",
    "order": "Squamata",
    "family": "Elapidae",
@@ -1515,7 +1620,7 @@
    "toxic": "non",
    "iucn": "DD",
    "notes": "Syn. Microcephalophis cantoris",
-   "source": "Herpetofauna of A&N (2018); Das 1999"
+   "source": "Reptile Database (2026); Chandramouli 2022, Zootaxa 5209(3)"
   },
   {
    "common": "Ornate Reef Sea Snake",
@@ -1530,7 +1635,7 @@
    "toxic": "non",
    "iucn": "LC",
    "notes": "Reef and shallow-bay sea snake. Distira andamanica Annandale, 1905, described from the Andamans, is its synonym. Range sources list A&N.",
-   "source": "Plazi treatment 'Distira andamanica Annandale, 1905' (synonym of H. ornatus); Wikipedia 'Hydrophis ornatus' range incl. Andaman & Nicobar; seen as search excerpts"
+   "source": "Plazi treatment 'Distira andamanica Annandale, 1905' (synonym of H. ornatus); 'Hydrophis ornatus' range incl. Andaman & Nicobar; seen as search excerpts"
   },
   {
    "common": "Yellow Sea Snake",
@@ -1545,7 +1650,7 @@
    "toxic": "non",
    "iucn": "LC",
    "notes": "Large sea snake (to ~2.7 m). Range given as India incl. Andaman & Nicobar Is.; held in ZSI collections, which include Port Blair and Nicobar sea snake material (Ahmed 1975). Locality detail not verified.",
-   "source": "Wikipedia 'Hydrophis spiralis' ('India (incl. Andaman & Nicobar Is.)'); Ahmed 1975 J. Mar. Biol. Ass. India 17(1):73-81; seen as search excerpts"
+   "source": "'Hydrophis spiralis' ('India (incl. Andaman & Nicobar Is.)'); Ahmed 1975 J. Mar. Biol. Ass. India 17(1):73-81; seen as search excerpts"
   },
   {
    "common": "Annulated Sea Snake",
@@ -1560,7 +1665,7 @@
    "toxic": "non",
    "iucn": "LC",
    "notes": "Common sea snake on Indian coasts. Andaman listing comes from secondary range summaries only; no primary A&N voucher seen. Verify before publishing.",
-   "source": "Wikipedia / animalia.bio 'Hydrophis cyanocinctus' range lists Andaman Islands; seen as search excerpts (secondary only)"
+   "source": "/ animalia.bio 'Hydrophis cyanocinctus' range lists Andaman Islands; seen as search excerpts (secondary only)"
   },
   {
    "common": "Yellow-lipped Sea Krait",
@@ -1701,6 +1806,28 @@
  "remove": [
   "gekko-gecko",
   "microhyla-ornata",
-  "polypedates-leucomystax"
+  "polypedates-leucomystax",
+  "coryphophylax-brevicaudus",
+  "gongylosoma-nicobariense",
+  "hydrophis-cantoris",
+  "lycodon-subcinctus",
+  "rohanixalus-vittatus",
+  "hebius-nicobariensis",
+  "limnonectes-doriae",
+  "eryx-conicus"
+ ],
+ "dropped": [
+  {
+   "sci": "Hebius nicobariensis",
+   "why": "junior synonym of the American Thamnophis saurita (mislabelled specimen; Zootaxa 5285(1), 2023)"
+  },
+  {
+   "sci": "Limnonectes doriae",
+   "why": "Andaman records were misidentified Minervarya andamanensis and M. charlesdarwini (Garg et al. 2022, Vert. Zool. 72)"
+  },
+  {
+   "sci": "Eryx conicus",
+   "why": "old unsubstantiated record; not listed for the islands by Chandramouli 2022 or the Reptile Database"
+  }
  ]
 }

@@ -15,7 +15,7 @@ const S = {
   guide: { pack: 'all', filters: new Set(), q: '', family: '', genus: '', order: '' },
 };
 const byId = (id) => S.index.find((s) => s.id === id);
-const packOf = (id) => S.packs.find((p) => p.id === id) || { name: id || 'Other', emoji: '', color: '#2f7d4f' };
+const packOf = (id) => S.packs.find((p) => p.id === id) || { name: id || 'Other', emoji: '', color: '#0a7b65' };
 const regionOf = (c) => S.regions.find((r) => r.code === c);
 const regionName = (c) => regionOf(c)?.name || c || '';
 const isUnlocked = (id) => !!S.unlocked[id];
@@ -89,12 +89,24 @@ async function loadCatalog() {
   if (prices) S.prices = prices;
   if (index?.length) S.index = index; else if (!S.index?.length) S.index = (HW.SEED.SPECIES || []).map((x) => ({ ...x }));
   if (settings) S.settings = settings;
+  mergeBundledSpecies();
   // repair a cached region list from an older version (no type / centre)
   S.regions = S.regions.map((r) => ({ ...r, kind: r.kind || (HW.SEED.REGIONS || []).find((x) => x.code === r.code)?.kind || (!r.parent ? 'country' : r.code.split('-').length === 2 ? 'state' : 'district'),
     lat: r.lat ?? (HW.SEED.REGIONS || []).find((x) => x.code === r.code)?.lat ?? null, lng: r.lng ?? (HW.SEED.REGIONS || []).find((x) => x.code === r.code)?.lng ?? null }));
   if (packs || regions || index) { U.lsSet('hw_cat', { packs: S.packs, regions: S.regions, prices: S.prices, index: S.index, settings: S.settings }); U.lsSet('hw_cat_at', new Date().toISOString()); }
   if (isOnline() && S.me && !S.me.guest && S.dbv == null) api.dbVersion().then((v) => { S.dbv = v; if (v < 5 && S.view === 'me') renderMe(); }).catch(() => {});
 }
+/** the packs ship inside the app (data/packs.js): species the server doesn't know yet still get a page */
+function mergeBundledSpecies() {
+  const have = new Set(S.index.map((s) => s.id));
+  for (const P of Object.values(window.HW_PACKDATA || {})) for (const s of P.species) {
+    if (have.has(s.id)) continue; have.add(s.id);
+    S.index.push({ id: s.id, pack: s.pack, common: s.common, sci: s.sci, family: s.family, genus: s.sci.split(' ')[0], order: s.order, group: s.group, authority: s.authority || '',
+      refs: s.source || '', venom: s.venom || 'non', toxic: s.toxic || 'non', iucn: s.iucn || 'NE', endemic: isEnd(s.tag), sensitive: false, size: '', habitat: '',
+      distribution: [s.range, s.notes].filter(Boolean).join('. '), id_notes: '', behaviour: '', similar: '', images: [], traits: {}, regions: [P.code], bundled: true });
+  }
+}
+const bundledEntries = (code) => (window.HW_PACKDATA?.[code]?.species || []).map((s, i) => ({ n: i + 1, id: s.id, common: s.common, sci: s.sci, family: s.family, order: s.order, group: s.group, tag: s.tag || '' }));
 async function loadUser() {
   const k = S.me?.id || '';
   S.unlocked = U.lsGet('hw_unlocked_' + k, {});
@@ -313,7 +325,10 @@ function paintChrome(v) {
 // Downloaded packs live on the phone, so checklists work with no signal.
 const PACK = () => U.lsGet('hw_pack', HW.C.DEFAULT_REGION || 'IN-AN');
 const packList = () => U.lsGet('hw_packs', []);
-const packEntries = (code = PACK()) => U.lsGet('hw_pack_' + code, null);
+const packEntries = (code = PACK()) => {
+  const e = U.lsGet('hw_pack_' + code, null), b = bundledEntries(code);
+  return b.length && (e?.length || 0) < b.length * 0.8 ? b : e;   // older database: still the short starter list
+};
 const packName = (code = PACK()) => packList().find((p) => p.code === code)?.name || regionName(code) || code;
 const downloadedPacks = () => DLS();
 async function refreshPackList() {
@@ -763,7 +778,7 @@ function renderChecklists() {
     ${rows.map((s) => `<button class="ckrow" data-ses="${esc(s.id)}"><span class="sptile ${s._pending ? 'local' : ''}"><b>${s._n ?? nSp(s.id)}</b><small>species</small></span>
       <span class="grow"><span class="t">${fmtDate(s.started_at)} <span class="muted">${fmtTime(s.started_at)}</span></span><br>
       <span class="s">${esc(s.location_name || [regionName(s.island_code || s.district_code), regionName(s.state_code)].filter(Boolean).join(', ') || (s._pending ? 'Waiting to upload' : 'No location'))}</span></span></button>`).join('')}
-    ${!rows.length && !(CK.tab === 'phone' && live) ? `<div class="empty">${CK.tab === 'phone' ? 'Everything has been submitted.' : 'No submitted checklists yet. Tap <b>Submit</b> to start one.'}</div>` : ''}
+    ${!rows.length && !(CK.tab === 'phone' && live) ? `<div class="empty">${CK.tab === 'phone' ? 'Everything has been submitted.' : 'No submitted checklists yet. Tap <b>Record</b> to start one.'}</div>` : ''}
     ${single.length ? `<h2>Single observations</h2><div class="scroll">${single.slice(0, 50).map(obsRow).join('')}</div>` : ''}
     ${rescues.length ? `<h2>Snake rescues</h2><div class="scroll">${rescues.slice(0, 100).map((r) => `<button class="sp" data-rescue="${esc(r.id)}"><span class="nm"><b>${esc(r.species_id ? byId(r.species_id)?.common || r.species_id : r.species_text)}${r.count > 1 ? ' ×' + r.count : ''}</b><i>${fmtDate(r.rescued_at)} · ${esc(r.situation || '')}${r.situation ? ' · ' : ''}${esc(RESCUE_OUTCOME[r.outcome] || '')}</i></span>${outbox().some((x) => x.id === r.id) ? '<span class="badge">Not uploaded</span>' : ''}</button>`).join('')}</div>` : ''}
     <div class="row2" style="margin-top:16px"><button class="btn" data-x="csv">${I('file-down')} CSV</button><button class="btn" data-x="xlsx">${I('file-spreadsheet')} Excel</button><button class="btn" data-x="pdf">${I('printer')} PDF</button><button class="btn" data-x="inat">${I('camera')} iNaturalist CSV</button></div>`;
@@ -794,7 +809,9 @@ function obsRow(o) {
 let exTab = 'list', exMap = null;
 $('ex-tabs').onclick = (e) => { const b = e.target.closest('[data-x]'); if (b) { exTab = b.dataset.x; renderExplore(); } };
 function renderExplore() {
-  $('ex-pack').innerHTML = `${I('layers')}<span class="grow"><small>Pack</small><b>${esc(packName(S.region))}</b></span>${I('chevron-right')}`;
+  const pe = packEntries(S.region) || [], { here } = seenMaps();
+  $('ex-pack').innerHTML = `<span class="hero-top"><span class="grow"><small>Herpetofauna pack</small><b class="hn">${esc(packName(S.region))}</b></span><span class="chg">Change ${I('chevron-right')}</span></span>
+    <span class="hero-k" id="ex-kpis"><div><b>${pe.length || '–'}</b><span>Species</span></div><div><b>${pe.filter((e) => isEnd(e.tag)).length}</b><span>Endemics</span></div><div><b>${pe.filter((e) => here[e.id]).length}</b><span>Seen by you</span></div></span>`;
   $('ex-pack').onclick = () => openPackPicker(() => renderExplore(), true);
   document.querySelectorAll('#ex-tabs button').forEach((b) => b.classList.toggle('on', b.dataset.x === exTab));
   ['list', 'map', 'nearby'].forEach((t) => $('ex-' + t).classList.toggle('hidden', t !== exTab));
@@ -807,12 +824,12 @@ async function renderPackList() {
   const { here, any } = seenMaps();
   const seen = entries.filter((e) => here[e.id]).length;
   const q = (EXQ.q || '').toLowerCase();
-  let h = `<div class="kpis"><div><b>${entries.length}</b><span>Species</span></div><div><b>${seen}</b><span>Seen by you</span></div><div><b>${entries.filter((e) => isEnd(e.tag)).length}</b><span>Endemics</span></div></div>
-    <div class="lbar" style="position:static"><div class="row2"><input type="search" id="ex-q" placeholder="Search ${entries.length} species" value="${esc(EXQ.q || '')}"></div>
+  $('ex-kpis') && ($('ex-kpis').innerHTML = `<div><b>${entries.length}</b><span>Species</span></div><div><b>${entries.filter((e) => isEnd(e.tag)).length}</b><span>Endemics</span></div><div><b>${seen}</b><span>Seen by you</span></div>`);
+  let h = `<div class="lbar" style="position:static"><div class="row2"><input type="search" id="ex-q" placeholder="Search ${entries.length} species" value="${esc(EXQ.q || '')}"></div>
     <div class="chips">${[['', 'All'], ['snakes', 'Snakes'], ['lizards', 'Lizards'], ['frogs', 'Frogs & toads'], ['turtles', 'Turtles & crocodile']].map(([k, l]) => `<button class="chip" data-g="${k}" aria-pressed="${(EXQ.g || '') === k}">${l}</button>`).join('')}</div>
     <div class="chips">${[['all', 'Any'], ['month', 'Seen in ' + new Date().toLocaleString('en', { month: 'long' })], ['seen', 'Seen by me'], ['not', 'Not yet seen'], ['end', 'Endemics']].map(([k, l]) => `<button class="chip small" data-f="${k}" aria-pressed="${(EXQ.f || 'all') === k}">${l}</button>`).join('')}</div></div>`;
   const lockedN = packsRequired() ? entries.filter((e) => !isUnlocked(e.id)).length : 0;
-  if (lockedN) h += `<div class="lockpanel">${I('lock')}<span class="grow">Photos, descriptions and maps are free for every species. Unlock the expert ID notes, calls and field notes for all ${entries.length} (the first 3 of each group are open).</span><button class="btn primary" id="ex-buy">Unlock</button></div>`;
+  if (lockedN) h += `<div class="lockpanel">${I('lock')}<span class="grow"><b>Photos, maps and descriptions are free.</b> Unlock the team's ID notes, calls and field notes for all ${entries.length} species.</span><button class="btn primary" id="ex-buy">Unlock</button></div>`;
   h += '<div id="ex-rows" class="scroll">';
   let fam = null;
   for (const e of entries) {
@@ -1519,7 +1536,7 @@ async function paintExMap() {
     for (const s of allMySessions()) {
       const pend = outbox().find((x) => x.kind === 'session' && x.id === s.id);
       const tr = pend?.session.track || s.track || [];
-      if (tr.length > 1) L.polyline(tr, { color: '#2f7d4f', weight: 3, opacity: 0.8 }).bindPopup(`${esc(s.title || SURVEY_TYPES[s.survey_type])}<br>${fmtDT(s.started_at)} · ${(+s.distance_km || 0).toFixed(2)} km`).addTo(exMap.routes);
+      if (tr.length > 1) L.polyline(tr, { color: '#0a7b65', weight: 3, opacity: 0.8 }).bindPopup(`${esc(s.title || SURVEY_TYPES[s.survey_type])}<br>${fmtDT(s.started_at)} · ${(+s.distance_km || 0).toFixed(2)} km`).addTo(exMap.routes);
     }
     const live = SES(); if (live?.track.length > 1) L.polyline(live.track, { color: '#c53030', weight: 3, dashArray: '6 6' }).bindPopup('Session in progress').addTo(exMap.routes);
   }
@@ -1532,11 +1549,11 @@ async function paintExMap() {
 function drawMap(elId, track, pts, opts = {}) {
   const el = $(elId);
   if (!window.L) { if (el) el.innerHTML = '<div class="empty small">Map unavailable offline. GPS is still recorded.</div>'; return {}; }
-  const m = L.map(elId, { zoomControl: true, attributionControl: true });
+  const m = L.map(elId, { zoomControl: true, attributionControl: true, zoomAnimation: false, markerZoomAnimation: false });
   const osm = L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '© OpenStreetMap' }).addTo(m);
   const sat = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', { maxZoom: 19, attribution: 'Esri' });
   L.control.layers({ Map: osm, Satellite: sat }).addTo(m);
-  const line = L.polyline(track || [], { color: '#2f7d4f', weight: 4 }).addTo(m);
+  const line = L.polyline(track || [], { color: '#0a7b65', weight: 4 }).addTo(m);
   const layer = L.layerGroup().addTo(m);
   (pts || []).forEach((p) => L.circleMarker([p.lat, p.lng], { radius: 7, color: '#fff', weight: 2, fillColor: p.color || '#c53030', fillOpacity: 1 }).bindPopup(esc(p.label || '')).addTo(layer));
   const all = [...(track || []), ...(pts || []).map((p) => [p.lat, p.lng])];

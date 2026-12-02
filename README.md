@@ -20,7 +20,7 @@ A field recording and species documentation platform for the **reptiles and amph
 
 ## Field app
 
-An eBird-style recorder for the **herpetofauna of the Andaman & Nicobar Islands**, styled like a printed tour checklist (Barlow fonts, family bands, running numbers, endemics in rust-red). Five sections, with a top bar on desktop and a bottom bar on phones (no sidebar): **Explore · Record · Checklists · Top 100 · Me**. Explore is the landing page.
+An eBird-style recorder for the **herpetofauna of the Andaman & Nicobar Islands**, with a clean, card-based look (Inter type, soft cards, family headings, endemics in rust-red). Five sections, with a top bar on desktop and a bottom bar on phones (no sidebar): **Explore · Record · Checklists · Top 100 · Me**. Explore is the landing page.
 
 - **Record.** Pack, date and start time (− / +), then **Start checklist**. The checklist is the pack's species list grouped by family: **common name** · *scientific name* · tag and one count bubble. **Tap a species to add one; tap its number to change it** (type a number, present-not-counted, heard only, photos & notes, remove). A **red night mode** keeps your night vision. Search, filters (*All species / On this checklist / Endemics*), a live timer, distance, GPS accuracy and place; species not on the list can be added. **Stop** asks “Are you done herping?”, then the submission page asks for the protocol, observers, minutes, distance, complete list yes/no, weather and comments.
 - **Checklists.** *Not submitted* (on this phone) and *Submitted*, each with its species count; single observations; export to CSV, Excel or PDF.

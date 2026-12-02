@@ -397,6 +397,49 @@ begin
     select count(*) filter (where kind = 'paper'), count(*) filter (where kind = 'image') into n, n2 from public.species_media where species_id = any_sp and url like 'https://%example.org%' or (species_id = any_sp and url like 'https://doi.org/10.0000/test');
     r := r || jsonb_build_object('a','11 media','t','research papers are public; photos follow the pack rules','ok', n = 1 and n2 = (case when public.in_any_preview(any_sp) then 1 else 0 end),'d', n || ' paper, ' || n2 || ' photo visible (preview species: ' || public.in_any_preview(any_sp) || ')');
     reset role;
+    -- ── reviewer descriptions: shown only once the Admin approves ─────────────
+    perform set_config('request.jwt.claims', json_build_object('sub', RV, 'role', 'authenticated')::text, true);
+    perform set_config('request.jwt.claim.sub', RV::text, true);
+    set local role authenticated;
+    insert into public.species_notes (species_id, author_id, body) values (any_sp, RV, 'A slender, glossy snake of evergreen forest; active at night along streams.');
+    begin
+      update public.species_notes set status = 'approved' where species_id = any_sp and author_id = RV;
+      r := r || jsonb_build_object('a','12 descriptions','t','reviewers cannot approve their own description','ok', false,'d', 'approved');
+    exception when others then r := r || jsonb_build_object('a','12 descriptions','t','reviewers cannot approve their own description','ok', true,'d', sqlerrm); end;
+    reset role;
+    perform set_config('request.jwt.claims', claims_anon, true); perform set_config('request.jwt.claim.sub', '', true);
+    set local role anon;
+    select count(*) into n from public.species_notes where species_id = any_sp and body like 'A slender, glossy%';
+    r := r || jsonb_build_object('a','12 descriptions','t','a description is hidden until approved','ok', n = 0,'d', n || ' visible');
+    reset role;
+    perform set_config('request.jwt.claims', json_build_object('sub', AD, 'role', 'authenticated')::text, true);
+    perform set_config('request.jwt.claim.sub', AD::text, true);
+    set local role authenticated;
+    update public.species_notes set status = 'approved' where species_id = any_sp and author_id = RV;
+    reset role;
+    perform set_config('request.jwt.claims', claims_anon, true); perform set_config('request.jwt.claim.sub', '', true);
+    set local role anon;
+    select count(*) into n from public.species_notes where species_id = any_sp and body like 'A slender, glossy%' and author_name <> '';
+    r := r || jsonb_build_object('a','12 descriptions','t','approved descriptions are public, with the author''s username','ok', n = 1,'d', '');
+    reset role;
+    perform set_config('request.jwt.claims', json_build_object('sub', F, 'role', 'authenticated')::text, true);
+    perform set_config('request.jwt.claim.sub', F::text, true);
+    set local role authenticated;
+    begin
+      insert into public.species_notes (species_id, author_id, body) values (any_sp, F, 'Observers cannot publish species descriptions directly.');
+      r := r || jsonb_build_object('a','12 descriptions','t','only reviewers write descriptions','ok', false,'d', 'insert allowed');
+    exception when insufficient_privilege then r := r || jsonb_build_object('a','12 descriptions','t','only reviewers write descriptions','ok', true,'d', ''); end;
+    -- ── rescue log: private to the rescuer ────────────────────────────────────
+    insert into public.rescues (id, user_id, species_text, situation, outcome) values ('00000000-0000-4000-8000-0000000d0001', F, 'Test snake', 'inside a house', 'released');
+    select count(*) into n from public.rescues where id = '00000000-0000-4000-8000-0000000d0001';
+    r := r || jsonb_build_object('a','13 rescues','t','a rescuer can log a rescue','ok', n = 1,'d', '');
+    reset role;
+    perform set_config('request.jwt.claims', json_build_object('sub', BL, 'role', 'authenticated')::text, true);
+    perform set_config('request.jwt.claim.sub', BL::text, true);
+    set local role authenticated;
+    select count(*) into n from public.rescues where id = '00000000-0000-4000-8000-0000000d0001';
+    r := r || jsonb_build_object('a','13 rescues','t','nobody else can see someone''s rescues','ok', n = 0,'d', n || ' visible');
+    reset role;
     update public.platform_settings set value = 'false' where key = 'require_packs';
     perform set_config('request.jwt.claims', json_build_object('sub', BL, 'role', 'authenticated')::text, true);
     perform set_config('request.jwt.claim.sub', BL::text, true);

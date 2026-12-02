@@ -1262,3 +1262,87 @@ language sql security definer stable set search_path = public as $$
   order by 1;
 $$;
 grant execute on function public.pack_entries(text) to anon, authenticated;
+
+-- ═════════════════════════════════════════════════════════════════════════
+-- v9: reviewer-written species descriptions (shown only after the Admin approves them)
+--     and the snake rescue log
+-- ═════════════════════════════════════════════════════════════════════════
+create table if not exists public.species_notes (
+  id           uuid primary key default gen_random_uuid(),
+  species_id   text not null references public.species(id) on delete cascade,
+  author_id    uuid references auth.users(id) on delete set null,
+  author_name  text not null default '',
+  section      text not null default 'description' check (section in ('description','identification','habitat','behaviour','distribution','similar','notes')),
+  body         text not null check (length(body) between 20 and 6000),
+  sources      text not null default '' check (length(sources) <= 2000),
+  status       text not null default 'pending' check (status in ('pending','approved','rejected')),
+  decided_by   uuid references auth.users(id) on delete set null,
+  decided_at   timestamptz,
+  decision_note text not null default '',
+  created_at   timestamptz not null default now(),
+  updated_at   timestamptz not null default now()
+);
+create index if not exists species_notes_sp_idx on public.species_notes(species_id, status);
+alter table public.species_notes enable row level security;
+drop policy if exists "notes: read approved" on public.species_notes;
+create policy "notes: read approved" on public.species_notes for select using (status = 'approved' or author_id = auth.uid() or public.is_admin());
+drop policy if exists "notes: reviewers write" on public.species_notes;
+create policy "notes: reviewers write" on public.species_notes for insert with check (public.is_reviewer() and author_id = auth.uid() and status = 'pending');
+drop policy if exists "notes: edit" on public.species_notes;
+create policy "notes: edit" on public.species_notes for update using (public.is_admin() or (author_id = auth.uid() and status = 'pending'))
+  with check (public.is_admin() or (author_id = auth.uid() and status = 'pending'));
+drop policy if exists "notes: delete" on public.species_notes;
+create policy "notes: delete" on public.species_notes for delete using (public.is_admin() or (author_id = auth.uid() and status = 'pending'));
+grant select on public.species_notes to anon, authenticated;
+grant insert, update, delete on public.species_notes to authenticated;
+-- the author's username is filled in by the database; only the Admin can approve
+create or replace function public.guard_species_note() returns trigger language plpgsql security definer set search_path = public as $$
+begin
+  if tg_op = 'INSERT' then
+    new.author_name := coalesce((select username from public.profiles where id = auth.uid()), '');
+    new.status := 'pending'; new.decided_by := null; new.decided_at := null;
+  elsif new.status is distinct from old.status then
+    if not public.is_admin() then raise exception 'only the Admin approves descriptions' using errcode = '42501'; end if;
+    new.decided_by := auth.uid(); new.decided_at := now();
+  end if;
+  new.updated_at := now();
+  return new;
+end $$;
+drop trigger if exists guard_species_note on public.species_notes;
+create trigger guard_species_note before insert or update on public.species_notes for each row execute function public.guard_species_note();
+drop trigger if exists audit_change on public.species_notes;
+create trigger audit_change after insert or update or delete on public.species_notes for each row execute function public.audit_change();
+
+-- snake rescue log: where an animal was found, what happened, where it was released
+create table if not exists public.rescues (
+  id            uuid primary key,                         -- generated on the phone (offline-safe)
+  user_id       uuid not null references auth.users(id) on delete cascade,
+  species_id    text references public.species(id) on delete set null,
+  species_text  text not null default '',
+  count         int not null default 1 check (count >= 1),
+  rescued_at    timestamptz not null default now(),
+  lat double precision check (lat between -90 and 90), lng double precision check (lng between -180 and 180),
+  accuracy_m    real,
+  location_name text not null default '',
+  state_code    text references public.regions(code), district_code text references public.regions(code), island_code text references public.regions(code),
+  situation     text not null default '',                 -- inside a house, garden, road, well, shop, vehicle, other
+  outcome       text not null default 'released' check (outcome in ('released','relocated','handed_over','kept_for_care','died','escaped')),
+  release_lat double precision, release_lng double precision,
+  release_place text not null default '',
+  released_at   timestamptz,
+  notes         text not null default '' check (length(notes) <= 4000),
+  photos        jsonb not null default '[]'::jsonb,
+  created_at    timestamptz not null default now(),
+  updated_at    timestamptz not null default now()
+);
+create index if not exists rescues_user_idx on public.rescues(user_id, rescued_at desc);
+alter table public.rescues enable row level security;
+drop policy if exists "own rows" on public.rescues;
+create policy "own rows" on public.rescues for all using (user_id = auth.uid()) with check (user_id = auth.uid() and public.is_active());
+drop policy if exists "staff read" on public.rescues;
+create policy "staff read" on public.rescues for select using (public.is_reviewer());
+drop policy if exists "admin delete" on public.rescues;
+create policy "admin delete" on public.rescues for delete using (public.is_admin());
+grant select, insert, update, delete on public.rescues to authenticated;
+drop trigger if exists keep_owner on public.rescues;
+create trigger keep_owner before update on public.rescues for each row execute function public.keep_owner();

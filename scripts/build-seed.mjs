@@ -51,10 +51,12 @@ import_packs: {
           [s.range, s.notes].filter(Boolean).join('. '), s.sci.split(' ')[0], s.order, s.group, s.authority || '', s.source || ''].map(q).join(',') +
         `) on conflict (id) do update set family = coalesce(nullif(species.family,''), excluded.family), genus = coalesce(nullif(species.genus,''), excluded.genus), order_name = coalesce(nullif(species.order_name,''), excluded.order_name), taxon_group = coalesce(nullif(species.taxon_group,''), excluded.taxon_group), authority = coalesce(nullif(species.authority,''), excluded.authority), refs = coalesce(nullif(species.refs,''), excluded.refs), distribution = coalesce(nullif(species.distribution,''), excluded.distribution);`);
       // the pack itself: new entries are added, tags and order fill in only where an admin hasn't set them
-      out.push(`insert into public.checklist (region_code,species_id,status,tag,sort) values (${q(P.code)},${q(id)},${q(STATUS_OF[s.tag] || 'native')},${q(s.tag || '')},${i + 1}) on conflict (region_code,species_id) do update set tag = case when checklist.tag = '' then excluded.tag else checklist.tag end, sort = coalesce(checklist.sort, excluded.sort);`);
+      out.push(`insert into public.checklist (region_code,species_id,status,tag,sort) values (${q(P.code)},${q(id)},${q(STATUS_OF[s.tag] || 'native')},${q(s.tag || '')},${i + 1}) on conflict (region_code,species_id) do update set tag = case when checklist.tag = '' then excluded.tag else checklist.tag end, sort = excluded.sort;`);
     });
     // starter entries that the research does not support (never edited: no tag, no order) leave the pack
     out.push(`delete from public.checklist where region_code = ${q(P.code)} and tag = '' and sort is null and species_id not in (${ids.map(q).join(',')});`);
+    // records shown to be misidentifications leave the pack and its sub-packs
+    if ((P.remove || []).length) out.push(`delete from public.checklist where region_code in (${[P.code, ...Object.keys(P.subpacks || {})].map(q).join(',')}) and species_id in (${P.remove.map(q).join(',')});`);
     // sub-region packs (e.g. Andaman / Nicobar districts) are seeded once, while still empty
     for (const [code, ranges] of Object.entries(P.subpacks || {})) {
       out.push(`create temp table if not exists _sub (region_code text, species_id text, status text, tag text, sort int) on commit drop; delete from _sub;`);

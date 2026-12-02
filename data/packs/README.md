@@ -6,7 +6,7 @@ Files in this folder are researched packs that `node scripts/build-seed.mjs` loa
 
 ## IN-AN — Herpetofauna of the Andaman & Nicobar Islands (default pack)
 
-110 entries (22 amphibians, 88 reptiles) in checklist order: amphibians, then turtles, crocodile, lizards, snakes.
+112 entries (20 amphibians, 92 reptiles; family-wise list in `IN-AN-checklist.md` / `.csv`) in checklist order: amphibians, then turtles, crocodile, lizards, snakes.
 Tags: **E** endemic to the Andaman & Nicobar Islands · **A** Andaman endemic · **N** Nicobar endemic · **I** introduced ·
 **M** marine · **?** doubtful record (kept, status "uncertain") · blank = native.
 The Andaman districts (IN-AN-SA, IN-AN-NM) and the Nicobar district (IN-AN-NI) get sub-packs from each species' range.
@@ -27,7 +27,7 @@ from the build environment, so entries were checked against abstracts, species d
 - Gaitonde et al. 2020, *Scientific Reports*; A&N Forest Department reptile list; Amphibian Species of the World; AmphibiaWeb
 - Corrections applied by hand: *Trimeresurus andersonii* (spelling), *Coryphophylax brevicaudus* (Andaman, tag A), *Limnonectes shompenorum* and *Microhyla nakkavaram* (Nicobar endemics).
 
-**Before relying on it:** have a herpetologist review the pack in the dashboard. Known gaps: more sea snakes
-(e.g. *Hydrophis cyanocinctus*, *H. ornatus* are reported but were not confirmed in the sources read) and some
-Great Nicobar species from the 2025 *Zootaxa* checklist whose list could not be opened. Several English names were
+**Second pass (December 2026):** added *Hydrophis ornatus* (its synonym *Distira andamanica* Annandale, 1905 was described from the Andamans), *H. spiralis*, *H. cyanocinctus* (secondary range lists only: verify), *Xenopeltis unicolor* (Great Nicobar; Tiwari 1992, Sivaperuman et al. 2023) and *Lycodon subcinctus* as doubtful (central Nicobar records; Great Nicobar records are now *L. irwini*). Removed as misidentifications: *Gekko gecko* (Nicobar = *G. stoliczkai*, Andaman = *G. verreauxi*; Chandramouli et al. 2021), *Polypedates leucomystax* (Nicobar = *P. insularis*) and *Microhyla ornata* (Andaman = *M. chakrapanii*, Nicobar = *M. nakkavaram*). *Boiga cyanea* is known in A&N only from Narcondam.
+
+**Before relying on it:** have a herpetologist review the pack in the dashboard. Known gaps: the full species lists of the 2026 *Zootaxa* Great Nicobar checklist (5750(4)) and Chandramouli 2022 (5209(3)) could not be opened and should be checked against this pack. Several English names were
 coined where none exists, and IUCN categories marked NE should be checked.

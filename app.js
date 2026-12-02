@@ -228,11 +228,12 @@ async function uploadPhotosOf(obs) {
     if (p.url) continue;
     const blob = await U.photoStore.get(p.id);
     if (!blob) { p.lost = true; continue; }
-    p.storage_path = `${S.me.id}/${obs.id}/${p.id}.jpg`;
-    p.url = await api.uploadPhoto(blob, p.storage_path);
+    const audio = (p.mime || blob.type || '').startsWith('audio/');
+    p.storage_path = `${S.me.id}/${obs.id}/${p.id}.${audio ? ((p.mime || blob.type).includes('mp4') ? 'm4a' : 'webm') : 'jpg'}`;
+    p.url = await api.uploadPhoto(blob, p.storage_path, audio ? (p.mime || blob.type) : 'image/jpeg');
   }
   const fresh = (obs._photos || []).filter((p) => p.url);
-  obs.photos = [...new Set([...(obs.photos || []), ...fresh.map((p) => p.url)])];
+  obs.photos = [...new Set([...(obs.photos || []), ...fresh.filter((p) => p.feature !== 'call').map((p) => p.url)])];
   return fresh.filter((p) => !p.saved).map((p) => ({ id: p.id, sighting_id: obs.id, url: p.url, storage_path: p.storage_path || '', feature: p.feature || '', taken_at: p.taken_at || null,
     width: p.width || null, height: p.height || null, size_bytes: p.size_bytes || null, lat: p.lat ?? null, lng: p.lng ?? null }));
 }
@@ -251,7 +252,9 @@ async function syncNow() {
         const photos = await uploadPhotosOf(item.observation);
         saveOutbox(o);
         await api.saveObservation({ observation: item.observation, photos });
-      } else if (item.kind === 'del_obs') await api.deleteObservation(item.id);
+      } else if (item.kind === 'rescue') await api.saveRescue(item.rescue);
+      else if (item.kind === 'del_rescue') await api.deleteRescue(item.id);
+      else if (item.kind === 'del_obs') await api.deleteObservation(item.id);
       else if (item.kind === 'del_session') await api.deleteSession(item.id);
       const done = item.kind === 'session' ? item.observations : item.kind === 'obs' ? [item.observation] : [];
       for (const ob of done) for (const p of ob._photos || []) U.photoStore.del(p.id);
@@ -358,12 +361,14 @@ function renderSubmit() {
         <div class="pm"><button class="round" id="s-minus" aria-label="5 minutes earlier">−</button><button class="round plain" id="s-plus" aria-label="5 minutes later">+</button></div></div>
       <button class="btn primary bigstart" id="s-go">Start checklist</button>
       <button class="linkbtn" id="s-single">Add a single observation instead</button>
-    </div>`;
+    </div>
+    <button class="packchip" id="s-rescue" style="margin-top:12px">${I('route')}<span class="grow"><small>For rescuers</small><b>Log a snake rescue</b></span>${I('chevron-right')}</button>`;
   paint(); recTick = setInterval(() => $('s-time') && paint(), 15000);
   $('s-minus').onclick = () => { startOffset -= 5; paint(); };
   $('s-plus').onclick = () => { if (startOffset < 0) startOffset += 5; paint(); };
   $('s-pack').onclick = () => openPackPicker(() => renderSubmit());
-  $('s-go').onclick = () => startSession();
+  $('s-go').onclick = () => (U.lsGet('hw_ethics_ok', false) ? startSession() : ethicsNote(startSession));
+  $('s-rescue').onclick = () => openRescue();
   $('s-single').onclick = () => openObservation({ standalone: true });
   Geo.start();   // warm up GPS so the first entries have a good fix
 }
@@ -425,13 +430,11 @@ function renderChecklist() {
     </div>
     <div id="recmap" class="hidden"></div>
     <div class="lbar">
-      <div class="row2"><input type="search" id="r-q" placeholder="Type a species name" aria-label="Search species" value="${esc(REC.q)}" autocomplete="off"><span class="sum" id="r-sum"></span></div>
-      <div class="chips">${[['all', 'All species'], ['on', 'On this checklist'], ['end', 'Endemics']].map(([k, l]) => `<button class="chip" data-flt="${k}" aria-pressed="${REC.flt === k}">${l}</button>`).join('')}
-        <span class="packname">${esc(packName(s.pack))}</span></div>
+      <div class="row2"><input type="search" id="r-q" placeholder="Find a species" aria-label="Find a species" value="${esc(REC.q)}" autocomplete="off">
+        <button class="chip" id="r-mine" aria-pressed="${REC.flt === 'on'}"><span id="r-sum">0</span> on my list</button></div>
+      <button class="addq hidden" id="r-addq"></button>
     </div>
     <div id="rows"><div class="empty">Loading the checklist…</div></div>
-    <h2>Species not on the list</h2>
-    <div class="add"><input id="x-name" placeholder="Name (or “unknown skink”)" aria-label="Species name"><input id="x-sci" placeholder="Scientific name (optional)" aria-label="Scientific name"><button class="btn" id="x-add">Add</button></div>
     <p class="tiny muted" style="margin-top:10px">Tap a species to add one. Tap its number to change it, mark it heard, or add photos. Tags: ${Object.entries(TAGS).map(([k, v]) => `<b>${k}</b> ${esc(v.toLowerCase())}`).join(' · ')}.</p>
     <div class="ses-bar">
       <button class="ses-ic" id="r-notes" aria-label="Checklist comments">${I('message-square')}${s.notes ? '<i class="dotmark"></i>' : ''}</button>
@@ -441,7 +444,13 @@ function renderChecklist() {
       <button class="btn primary ses-stop" id="r-stop">Stop</button>
     </div>`;
   $('r-q').oninput = (e) => { REC.q = e.target.value; applyFilter(); };
-  el.querySelectorAll('[data-flt]').forEach((b) => (b.onclick = () => { REC.flt = b.dataset.flt; el.querySelectorAll('[data-flt]').forEach((c) => c.setAttribute('aria-pressed', c === b)); applyFilter(); }));
+  $('r-mine').onclick = () => { REC.flt = REC.flt === 'on' ? 'all' : 'on'; $('r-mine').setAttribute('aria-pressed', REC.flt === 'on'); applyFilter(); };
+  $('r-addq').onclick = () => {   // a name that is not on the pack: add it as typed (a reviewer can identify it later)
+    const nm = REC.q.trim(); if (!nm) return;
+    const hit = S.index.find((x) => x.sci.toLowerCase() === nm.toLowerCase() || x.common.toLowerCase() === nm.toLowerCase());
+    if (hit) setCount(hit.id, 1); else { const x = SES(); x.observations.push(newEntry(x, { species_text: nm, count: 1 })); saveSES(x); }
+    REC.q = ''; $('r-q').value = ''; paintRows(); toast(`${hit ? hit.common : nm} added`);
+  };
   $('r-mapbtn').onclick = () => {
     const m = $('recmap'); m.classList.toggle('hidden');
     if (!m.classList.contains('hidden') && !recMap) { const x = SES(); recMap = drawMap('recmap', x.track, x.observations.filter((o) => o.lat != null).map((o) => ({ lat: o.lat, lng: o.lng, label: spName(o) })), { me: Geo.last }); }
@@ -459,13 +468,6 @@ function renderChecklist() {
   };
   $('r-stop').onclick = askStop;
   $('r-night').onclick = () => { const on = !document.documentElement.classList.contains('nightred'); document.documentElement.classList.toggle('nightred', on); U.lsSet('hw_night', on); $('r-night').classList.toggle('on', on); toast(on ? 'Red night mode on' : 'Red night mode off'); };
-  $('x-add').onclick = () => {
-    const nm = $('x-name').value.trim(), sc = $('x-sci').value.trim(); if (!nm && !sc) return $('x-name').focus();
-    const hit = S.index.find((x) => x.sci.toLowerCase() === (sc || nm).toLowerCase() || x.common.toLowerCase() === nm.toLowerCase());
-    $('x-name').value = ''; $('x-sci').value = '';
-    if (hit) { setCount(hit.id, 1); paintRows(); toast(`${hit.common} added`); return; }
-    const x = SES(); x.observations.push(newEntry(x, { species_text: sc ? `${nm}${nm ? ' — ' : ''}${sc}` : nm, count: 1 })); saveSES(x); paintRows();
-  };
   paintRows();
   paintLive(s, Geo.last);
   recTick = setInterval(() => { const x = SES(); if (x && $('r-timer')) $('r-timer').textContent = mmss(elapsed(x)); }, 1000);
@@ -504,8 +506,7 @@ function paintRow(r) {
 }
 function paintSum() {
   const s = SES(); if (!s || !$('r-sum')) return;
-  const n = s.observations.length, ind = s.observations.reduce((a, o) => a + (o._x ? 0 : +o.count || 0), 0);
-  $('r-sum').textContent = `${n} species, ${ind} animals`;
+  $('r-sum').textContent = s.observations.length;
 }
 function applyFilter() {
   const box = $('rows'); if (!box) return;
@@ -518,6 +519,8 @@ function applyFilter() {
     r.hidden = !ok; if (ok) any = true;
   }
   if (last) last.hidden = !any;
+  const shown = [...box.children].some((r) => r.classList.contains('sr') && !r.hidden);
+  const qa = $('r-addq'); if (qa) { qa.classList.toggle('hidden', !q || (shown && q.length < 3)); qa.innerHTML = `${I('plus')} Add “${esc(REC.q.trim())}”${shown ? '' : ' (not on this pack)'}`; }
 }
 function newEntry(x, patch) {
   const f = Geo.last && Date.now() - Geo.last.t < 60000 ? Geo.last : null;
@@ -545,6 +548,26 @@ function onRowClick(e) {
   if (e.target.closest('.sr-cnt')) return o ? editCount(key, r) : (setCount(key, 1), bump(r));
   setCount(key, o ? (o._x ? 1 : +o.count + 1) : 1); bump(r);
 }
+const QUICK_MH = ['Leaf litter', 'Tree trunk', 'Under rock', 'Under log', 'Stream', 'Building', 'Road'];
+/** record a frog call (up to 30 s) with the phone's microphone and attach it to the entry */
+async function recordCall(key) {
+  const msg = $('ne-recmsg'), btn = $('ne-rec');
+  if (!navigator.mediaDevices?.getUserMedia || !window.MediaRecorder) return toast('This phone cannot record audio here');
+  if (recordCall.rec) { recordCall.rec.stop(); return; }
+  let stream; try { stream = await navigator.mediaDevices.getUserMedia({ audio: true }); } catch { return toast('Allow the microphone to record calls'); }
+  const chunks = [], rec = new MediaRecorder(stream); recordCall.rec = rec;
+  rec.ondataavailable = (e) => e.data.size && chunks.push(e.data);
+  rec.onstop = async () => {
+    stream.getTracks().forEach((t) => t.stop()); recordCall.rec = null; clearTimeout(recordCall.t);
+    const blob = new Blob(chunks, { type: rec.mimeType || 'audio/webm' }), id = U.uid();
+    await U.photoStore.put(id, blob);
+    const x = SES(), y = entryOf(x, key);
+    if (y) { y._photos = [...(y._photos || []).filter((p) => p.feature !== 'call'), { id, feature: 'call', mime: blob.type, taken_at: new Date().toISOString(), size_bytes: blob.size, lat: y.lat, lng: y.lng }]; saveSES(x); }
+    if (btn) btn.innerHTML = `${I('play')} Record again`; if (msg) msg.textContent = `Call attached (${Math.round(blob.size / 1024)} KB). It uploads with the checklist.`;
+  };
+  rec.start(); if (btn) btn.innerHTML = `${I('square')} Stop recording`; if (msg) msg.textContent = 'Recording… (up to 30 seconds)';
+  recordCall.t = setTimeout(() => rec.state === 'recording' && rec.stop(), 30000);
+}
 function bump(r) { paintRow(r); paintSum(); r.classList.remove('flash'); void r.offsetWidth; r.classList.add('flash'); if (REC.flt === 'on') applyFilter(); }
 /** change the number of one species: − / + / type it, present-not-counted, heard only, photos & notes, remove */
 function editCount(key, r) {
@@ -552,7 +575,10 @@ function editCount(key, r) {
   const sp = byId(o.species_id);
   openSheet(`<h3>${esc(sp ? sp.common : o.species_text)}</h3>${sp ? `<p class="small muted"><i>${esc(sp.sci)}</i></p>` : ''}
     <div class="numedit"><button id="ne-m" aria-label="One less">−</button><input id="ne-v" inputmode="numeric" value="${o._x ? '' : o.count}" placeholder="X" aria-label="Number"><button id="ne-p" aria-label="One more">+</button></div>
-    <div class="chips" style="justify-content:center;margin-top:12px"><button class="chip" id="ne-x" aria-pressed="${!!o._x}">Present, not counted</button><button class="chip" id="ne-h" aria-pressed="${o.evidence === 'call'}">Heard only</button></div>
+    <div class="chips" style="justify-content:center;margin-top:12px"><button class="chip" id="ne-x" aria-pressed="${!!o._x}">Present, not counted</button><button class="chip" id="ne-h" aria-pressed="${o.evidence === 'call'}">Heard only</button><button class="chip" id="ne-rk" aria-pressed="${o.mortality === 'roadkill'}">Road-killed</button></div>
+    <p class="lab2">Where was it?</p>
+    <div class="chips" id="ne-mh">${QUICK_MH.map((m) => `<button class="chip small" data-mh="${esc(m.toLowerCase())}" aria-pressed="${(o.microhabitat || '') === m.toLowerCase()}">${esc(m)}</button>`).join('')}</div>
+    ${['frog', 'toad'].includes(sp?.group) ? `<button class="btn btn-block" id="ne-rec" style="margin-top:12px">${I('play')} Record its call</button><p class="tiny muted" id="ne-recmsg">${(o._photos || []).some((p) => p.feature === 'call') ? 'A call is attached.' : ''}</p>` : ''}
     <div class="row2" style="margin-top:16px"><button class="btn grow" id="ne-d">${I('camera')} Photos & notes</button><button class="btn danger" id="ne-rm">${I('trash-2')} Remove</button></div>
     <button class="btn primary btn-block" id="ne-ok" style="margin-top:12px;min-height:50px">Done</button>`, () => { paintRow(r); paintSum(); });
   const v = $('ne-v');
@@ -561,11 +587,20 @@ function editCount(key, r) {
   $('ne-p').onclick = () => set((parseInt(v.value, 10) || 0) + 1);
   $('ne-x').onclick = () => { const on = $('ne-x').getAttribute('aria-pressed') !== 'true'; $('ne-x').setAttribute('aria-pressed', on); if (on) v.value = ''; };
   $('ne-h').onclick = () => { const on = $('ne-h').getAttribute('aria-pressed') !== 'true'; $('ne-h').setAttribute('aria-pressed', on); };
+  $('ne-rk').onclick = () => { const on = $('ne-rk').getAttribute('aria-pressed') !== 'true'; $('ne-rk').setAttribute('aria-pressed', on); };
+  $('ne-mh').onclick = (e) => { const b = e.target.closest('[data-mh]'); if (!b) return; const on = b.getAttribute('aria-pressed') !== 'true'; $('ne-mh').querySelectorAll('[data-mh]').forEach((c) => c.setAttribute('aria-pressed', c === b && on)); };
+  $('ne-rec') && ($('ne-rec').onclick = () => recordCall(key));
   const save = () => {
     const x = $('ne-x').getAttribute('aria-pressed') === 'true' || v.value.trim().toUpperCase() === 'X';
     const n = parseInt(v.value, 10);
     setCount(key, x ? 'X' : n > 0 ? n : 0);
-    const cur = SES(), y = entryOf(cur, key); if (y) { y.evidence = $('ne-h').getAttribute('aria-pressed') === 'true' ? 'call' : y.evidence === 'call' ? 'direct' : y.evidence; saveSES(cur); }
+    const cur = SES(), y = entryOf(cur, key);
+    if (y) {
+      y.evidence = $('ne-h').getAttribute('aria-pressed') === 'true' ? 'call' : y.evidence === 'call' ? 'direct' : y.evidence;
+      y.mortality = $('ne-rk').getAttribute('aria-pressed') === 'true' ? 'roadkill' : y.mortality === 'roadkill' ? '' : y.mortality;
+      const mh = $('ne-mh').querySelector('[aria-pressed=true]'); y.microhabitat = mh ? mh.dataset.mh : (QUICK_MH.map((m) => m.toLowerCase()).includes(y.microhabitat) ? '' : y.microhabitat);
+      saveSES(cur);
+    }
   };
   $('ne-ok').onclick = () => { save(); closeSheet(); };
   $('ne-rm').onclick = () => { setCount(key, 0); closeSheet(); };
@@ -660,6 +695,59 @@ function renderReview() {
   };
 }
 
+/** shown once, before the first checklist */
+function ethicsNote(then) {
+  openSheet(`<h2>Watch, don’t disturb</h2>
+    <ul class="ethics"><li>Never catch or handle animals for a photo or a count. A photo from a distance is enough.</li>
+    <li>Leave logs, rocks and leaf litter as you found them.</li><li>Don’t share exact places of rare or traded species. HerpWatch blurs them on public maps.</li>
+    <li>Watch your step and your torch on night walks: many herps are on the ground.</li></ul>
+    <button class="btn primary btn-block" id="eth-ok" style="margin-top:14px;min-height:50px">I agree, start</button>`);
+  $('eth-ok').onclick = () => { U.lsSet('hw_ethics_ok', true); closeSheet(); then(); };
+}
+
+// ═════════════════════════ SNAKE RESCUE LOG ═════════════════════════
+const RESCUE_SITUATION = ['Inside a house', 'Garden / yard', 'Road', 'Well / drain', 'Shop / office', 'Vehicle', 'Farm', 'Other'];
+const RESCUE_OUTCOME = { released: 'Released in the wild', relocated: 'Relocated nearby', handed_over: 'Handed to Forest Dept.', kept_for_care: 'Kept for care', died: 'Died', escaped: 'Escaped' };
+async function openRescue(edit) {
+  const f = Geo.last && Date.now() - Geo.last.t < 60000 ? Geo.last : null;
+  const r = edit ? { ...edit } : { id: U.uid(), species_id: null, species_text: '', count: 1, rescued_at: new Date().toISOString(), lat: f ? +f.lat.toFixed(6) : null, lng: f ? +f.lng.toFixed(6) : null,
+    accuracy_m: f ? Math.round(f.acc) : null, location_name: '', situation: '', outcome: 'released', release_lat: null, release_lng: null, release_place: '', released_at: null, notes: '', ...(await placeOf(f)) };
+  const snakes = S.index.filter((x) => x.group === 'snake' || x.pack === 'snakes').sort((a, b) => a.common.localeCompare(b.common));
+  openSheet(`<h2>${edit ? 'Edit rescue' : 'Snake rescue'}</h2>
+    <div class="fld"><label for="rs-sp">Species</label><select id="rs-sp"><option value="">Not sure / other</option>${snakes.map((x) => `<option value="${esc(x.id)}" ${r.species_id === x.id ? 'selected' : ''}>${esc(x.common)} (${esc(x.sci)})</option>`).join('')}</select>
+      <input id="rs-txt" style="margin-top:6px" placeholder="If not in the list: what was it?" value="${esc(r.species_text)}"></div>
+    <div class="grid2"><div class="fld"><label for="rs-n">How many</label><input id="rs-n" type="number" min="1" value="${r.count}"></div><div class="fld"><label for="rs-t">When</label><input id="rs-t" type="datetime-local" value="${toLocalInput(r.rescued_at)}"></div></div>
+    <div class="fld"><label>Where was it found?</label><div class="chips" id="rs-sit">${RESCUE_SITUATION.map((x) => `<button class="chip small" data-v="${esc(x)}" aria-pressed="${r.situation === x}">${esc(x)}</button>`).join('')}</div></div>
+    <div class="loc" id="rs-loc">${I('map-pin')}<span>${r.lat != null ? esc([r.location_name, regionName(r.island_code || r.district_code || r.state_code)].filter(Boolean).join(', ') || `${r.lat}, ${r.lng}`) : 'Getting GPS…'}</span></div>
+    <div class="fld"><label>What happened?</label><div class="chips" id="rs-out">${Object.entries(RESCUE_OUTCOME).map(([k, v]) => `<button class="chip small" data-v="${k}" aria-pressed="${r.outcome === k}">${esc(v)}</button>`).join('')}</div></div>
+    <div class="fld"><label for="rs-rel">Release place</label><input id="rs-rel" placeholder="e.g. forest edge, 2 km from the house" value="${esc(r.release_place)}"><button class="btn btn-sm" id="rs-relgps" style="margin-top:6px">${I('crosshair')} I am at the release place now</button><span class="tiny muted" id="rs-relmsg">${r.release_lat != null ? ' Release position saved.' : ''}</span></div>
+    <div class="fld"><label for="rs-notes">Notes</label><textarea id="rs-notes" rows="2" placeholder="Size, condition, who called…">${esc(r.notes)}</textarea></div>
+    <button class="btn primary btn-block" id="rs-save" style="margin-top:14px;min-height:50px">Save rescue</button>
+    ${edit ? `<button class="btn danger btn-block" id="rs-del" style="margin-top:8px">${I('trash-2')} Delete</button>` : ''}`);
+  const pick = (id, k) => ($(id).onclick = (e) => { const b = e.target.closest('[data-v]'); if (!b) return; r[k] = b.dataset.v; $(id).querySelectorAll('[data-v]').forEach((c) => c.setAttribute('aria-pressed', c === b)); });
+  pick('rs-sit', 'situation'); pick('rs-out', 'outcome');
+  if (r.lat == null) Geo.best(20, 8000).then(async (g) => { if (!g || !$('rs-loc')) return; Object.assign(r, { lat: +g.lat.toFixed(6), lng: +g.lng.toFixed(6), accuracy_m: Math.round(g.acc) }, await placeOf(g)); $('rs-loc').innerHTML = `${I('map-pin')}<span>${esc(regionName(r.island_code || r.district_code || r.state_code) || `${r.lat}, ${r.lng}`)} <span class="acc good">±${r.accuracy_m} m</span></span>`; });
+  else if (!r.location_name) U.placeName(r.lat, r.lng).then((n) => { if (n) r.location_name = n; });
+  $('rs-relgps').onclick = async () => { const g = await Geo.once(0); if (!g) return toast('No GPS fix'); r.release_lat = +g.lat.toFixed(6); r.release_lng = +g.lng.toFixed(6); r.released_at = new Date().toISOString(); $('rs-relmsg').textContent = ' Release position saved.'; };
+  $('rs-save').onclick = async () => {
+    r.species_id = $('rs-sp').value || null; r.species_text = $('rs-txt').value.trim();
+    if (!r.species_id && !r.species_text) { toast('Choose the species or type what it was'); return; }
+    r.count = Math.max(1, parseInt($('rs-n').value, 10) || 1); r.rescued_at = new Date($('rs-t').value || Date.now()).toISOString();
+    r.release_place = $('rs-rel').value.trim(); r.notes = $('rs-notes').value.trim();
+    const rows = U.lsGet('hw_rescues_' + (ownerId() || 'guest'), []).filter((x) => x.id !== r.id); rows.unshift(r); U.lsSet('hw_rescues_' + (ownerId() || 'guest'), rows);
+    closeSheet(); await queue({ kind: 'rescue', id: r.id, rescue: r }); toast('Rescue saved'); if (S.view === 'checklists') renderChecklists();
+  };
+  $('rs-del') && ($('rs-del').onclick = async () => {
+    if (!confirm('Delete this rescue?')) return;
+    U.lsSet('hw_rescues_' + (ownerId() || 'guest'), U.lsGet('hw_rescues_' + (ownerId() || 'guest'), []).filter((x) => x.id !== r.id));
+    closeSheet(); await queue({ kind: 'del_rescue', id: r.id }); renderChecklists();
+  });
+}
+async function loadRescues() {
+  if (!S.me || S.me.guest || !isOnline()) return;
+  try { const rows = await api.myRescues(); const pending = outbox().filter((x) => x.kind === 'rescue').map((x) => x.rescue); U.lsSet('hw_rescues_' + ownerId(), [...pending, ...rows.filter((r) => !pending.some((p) => p.id === r.id))]); } catch {}
+}
+
 // ═════════════════════════ CHECKLISTS (not submitted / submitted) ═════════════════════════
 const CK = { tab: 'up' };
 function renderChecklists() {
@@ -668,6 +756,7 @@ function renderChecklists() {
   const nSp = (id) => new Set(all.filter((o) => o.trip_id === id).map((o) => o.species_id || o.species_text)).size;
   const single = all.filter((o) => !o.trip_id);
   const rows = CK.tab === 'phone' ? local : up;
+  const rescues = U.lsGet('hw_rescues_' + (ownerId() || 'guest'), []);
   el.innerHTML = `<h1 class="page">${ses.length + (live ? 1 : 0)} Checklists</h1>
     <div class="pillseg" style="margin:12px 0"><button data-t="phone" class="${CK.tab === 'phone' ? 'on' : ''}">Not submitted${local.length + (live ? 1 : 0) ? ` (${local.length + (live ? 1 : 0)})` : ''}</button><button data-t="up" class="${CK.tab === 'up' ? 'on' : ''}">Submitted</button></div>
     ${CK.tab === 'phone' && live ? `<button class="ckrow" id="ck-live"><span class="sptile live"><b>${live.observations.length}</b><small>species</small></span><span class="grow"><span class="t">${fmtDate(live.started_at)} <span class="muted">${fmtTime(live.started_at)}</span></span><br><span class="s warn">${live.stopped ? 'Ready to submit' : 'In progress'}</span></span>${I('chevron-right')}</button>` : ''}
@@ -676,12 +765,24 @@ function renderChecklists() {
       <span class="s">${esc(s.location_name || [regionName(s.island_code || s.district_code), regionName(s.state_code)].filter(Boolean).join(', ') || (s._pending ? 'Waiting to upload' : 'No location'))}</span></span></button>`).join('')}
     ${!rows.length && !(CK.tab === 'phone' && live) ? `<div class="empty">${CK.tab === 'phone' ? 'Everything has been submitted.' : 'No submitted checklists yet. Tap <b>Submit</b> to start one.'}</div>` : ''}
     ${single.length ? `<h2>Single observations</h2><div class="scroll">${single.slice(0, 50).map(obsRow).join('')}</div>` : ''}
-    <div class="row2" style="margin-top:16px"><button class="btn" data-x="csv">${I('file-down')} CSV</button><button class="btn" data-x="xlsx">${I('file-spreadsheet')} Excel</button><button class="btn" data-x="pdf">${I('printer')} PDF</button></div>`;
+    ${rescues.length ? `<h2>Snake rescues</h2><div class="scroll">${rescues.slice(0, 100).map((r) => `<button class="sp" data-rescue="${esc(r.id)}"><span class="nm"><b>${esc(r.species_id ? byId(r.species_id)?.common || r.species_id : r.species_text)}${r.count > 1 ? ' ×' + r.count : ''}</b><i>${fmtDate(r.rescued_at)} · ${esc(r.situation || '')}${r.situation ? ' · ' : ''}${esc(RESCUE_OUTCOME[r.outcome] || '')}</i></span>${outbox().some((x) => x.id === r.id) ? '<span class="badge">Not uploaded</span>' : ''}</button>`).join('')}</div>` : ''}
+    <div class="row2" style="margin-top:16px"><button class="btn" data-x="csv">${I('file-down')} CSV</button><button class="btn" data-x="xlsx">${I('file-spreadsheet')} Excel</button><button class="btn" data-x="pdf">${I('printer')} PDF</button><button class="btn" data-x="inat">${I('camera')} iNaturalist CSV</button></div>`;
   el.querySelectorAll('.pillseg [data-t]').forEach((b) => (b.onclick = () => { CK.tab = b.dataset.t; renderChecklists(); }));
   $('ck-live') && ($('ck-live').onclick = () => show('submit'));
   el.querySelectorAll('[data-ses]').forEach((b) => (b.onclick = () => openSessionDetail(b.dataset.ses)));
   el.querySelectorAll('[data-obs]').forEach((b) => (b.onclick = () => openObsDetail(b.dataset.obs)));
-  el.querySelectorAll('[data-x]').forEach((b) => (b.onclick = () => exportMine(b.dataset.x, all)));
+  el.querySelectorAll('[data-x]').forEach((b) => (b.onclick = () => (b.dataset.x === 'inat' ? exportInat(all) : exportMine(b.dataset.x, all))));
+  el.querySelectorAll('[data-rescue]').forEach((b) => (b.onclick = () => openRescue(rescues.find((r) => r.id === b.dataset.rescue))));
+  if (!renderChecklists._loaded) { renderChecklists._loaded = true; loadRescues().then(() => S.view === 'checklists' && renderChecklists()); }
+}
+/** CSV in iNaturalist's import format (taxon name, date, place, coordinates, accuracy, notes) */
+function exportInat(list) {
+  const rows = list.filter((o) => o.lat != null && (o.species_id || o.species_text)).map((o) => ({
+    taxon_name: byId(o.species_id)?.sci || o.species_text, observed_on: o.observed_at.replace('T', ' ').slice(0, 16),
+    description: [o.notes, o._x ? 'present (not counted)' : `count ${o.count}`, o.evidence === 'call' ? 'heard' : '', o.mortality === 'roadkill' ? 'road-killed' : ''].filter(Boolean).join('; '),
+    place_guess: o.location_name || regionName(o.island_code || o.district_code || o.state_code), latitude: o.lat, longitude: o.lng, positional_accuracy: o.accuracy_m ?? '', tag_list: 'HerpWatch' }));
+  if (!rows.length) return toast('No observations with a position to export');
+  U.download(`herpwatch-inaturalist-${new Date().toISOString().slice(0, 10)}.csv`, U.toCSV(rows));
 }
 function obsRow(o) {
   const sp = byId(o.species_id);
@@ -709,7 +810,7 @@ async function renderPackList() {
   let h = `<div class="kpis"><div><b>${entries.length}</b><span>Species</span></div><div><b>${seen}</b><span>Seen by you</span></div><div><b>${entries.filter((e) => isEnd(e.tag)).length}</b><span>Endemics</span></div></div>
     <div class="lbar" style="position:static"><div class="row2"><input type="search" id="ex-q" placeholder="Search ${entries.length} species" value="${esc(EXQ.q || '')}"></div>
     <div class="chips">${[['', 'All'], ['snakes', 'Snakes'], ['lizards', 'Lizards'], ['frogs', 'Frogs & toads'], ['turtles', 'Turtles & crocodile']].map(([k, l]) => `<button class="chip" data-g="${k}" aria-pressed="${(EXQ.g || '') === k}">${l}</button>`).join('')}</div>
-    <div class="chips">${[['all', 'Any'], ['seen', 'Seen by me'], ['not', 'Not yet seen'], ['end', 'Endemics']].map(([k, l]) => `<button class="chip small" data-f="${k}" aria-pressed="${(EXQ.f || 'all') === k}">${l}</button>`).join('')}</div></div>`;
+    <div class="chips">${[['all', 'Any'], ['month', 'Seen in ' + new Date().toLocaleString('en', { month: 'long' })], ['seen', 'Seen by me'], ['not', 'Not yet seen'], ['end', 'Endemics']].map(([k, l]) => `<button class="chip small" data-f="${k}" aria-pressed="${(EXQ.f || 'all') === k}">${l}</button>`).join('')}</div></div>`;
   const lockedN = packsRequired() ? entries.filter((e) => !isUnlocked(e.id)).length : 0;
   if (lockedN) h += `<div class="lockpanel">${I('lock')}<span class="grow">Photos, descriptions and maps are free for every species. Unlock the expert ID notes, calls and field notes for all ${entries.length} (the first 3 of each group are open).</span><button class="btn primary" id="ex-buy">Unlock</button></div>`;
   h += '<div id="ex-rows" class="scroll">';
@@ -719,6 +820,7 @@ async function renderPackList() {
     if (q && !`${e.common} ${e.sci} ${e.family}`.toLowerCase().includes(q)) continue;
     if ((f === 'seen' && !here[e.id]) || (f === 'not' && here[e.id]) || (f === 'end' && !isEnd(e.tag))) continue;
     if (EXQ.g && (byId(e.id)?.pack || '') !== EXQ.g) continue;
+    if (f === 'month' && !(MONTHSEEN[S.region] || new Set()).has(e.id)) continue;
     if (e.family !== fam) { fam = e.family; h += `<div class="fam"><span>${esc(e.family || 'Other')}</span><small>${esc(e.order || '')}</small></div>`; }
     const lk = packsRequired() && !isUnlocked(e.id);
     h += `<button class="sp ph ${isEnd(e.tag) ? 'end' : ''} ${here[e.id] ? 'on' : ''}" data-id="${esc(e.id)}">${listThumb(byId(e.id) || e)}<span class="nm"><b>${esc(e.common)}</b>${e.tag ? `<span class="tag">${esc(e.tag)}</span>` : ''}${lk ? `<span class="lk">${I('lock')}</span>` : ''}<i>${esc(e.sci)}</i>${byId(e.id)?.venom === 'venomous' ? `<span class="vline">${I('triangle-alert')} Venomous</span>` : ''}</span>
@@ -727,13 +829,21 @@ async function renderPackList() {
   h += '</div><div class="legend">' + Object.entries(TAGS).map(([k, v]) => `<span><span class="tag">${k}</span> ${esc(v)}</span>`).join('') + '</div>';
   el.innerHTML = h;
   $('ex-q').oninput = (ev) => { EXQ.q = ev.target.value; clearTimeout(renderPackList._t); renderPackList._t = setTimeout(() => { renderPackList(); const i = $('ex-q'); i.focus(); i.setSelectionRange(i.value.length, i.value.length); }, 200); };
-  el.querySelectorAll('[data-f]').forEach((b) => (b.onclick = () => { EXQ.f = b.dataset.f; renderPackList(); }));
+  el.querySelectorAll('[data-f]').forEach((b) => (b.onclick = async () => { EXQ.f = b.dataset.f; if (EXQ.f === 'month' && !MONTHSEEN[S.region]) await loadMonthSeen(S.region); renderPackList(); }));
   el.querySelectorAll('[data-g]').forEach((b) => (b.onclick = () => { EXQ.g = b.dataset.g; renderPackList(); }));
   lazyThumbs(el);
   el.querySelectorAll('[data-id]').forEach((b) => (b.onclick = () => openSpecies(b.dataset.id)));
   $('ex-buy') && ($('ex-buy').onclick = () => openStore(S.region.split('-').slice(0, 2).join('-')));
 }
 const EXQ = { q: '', f: 'all', g: '' };
+/** species recorded in this calendar month (any year) in the pack's area: public records + your own */
+const MONTHSEEN = {};
+async function loadMonthSeen(region) {
+  const m = new Date().getMonth(), set = new Set();
+  for (const o of allMyObs()) if (o.species_id && new Date(o.observed_at).getMonth() === m && obsInRegion(o, region)) set.add(o.species_id);
+  if (isOnline() && S.me && !S.me.guest) { try { for (const o of await api.publicObservations({ region, limit: 5000 })) if (o.species_id && new Date(o.observed_at).getMonth() === m) set.add(o.species_id); } catch {} }
+  MONTHSEEN[region] = set;
+}
 
 /** choose a pack (downloaded first, then the ones on the server) */
 async function openPackPicker(after, forExplore) {
@@ -1444,7 +1554,7 @@ function unlockOffer(pack) {
   try { if (isState) opts.push({ region: state, ...U.quoteFrom(S.prices, [{ pack, region: state }]) }); } catch {}
   try { opts.push({ region: country, ...U.quoteFrom(S.prices, [{ pack, region: country }]) }); } catch {}
   return `<div class="locked"><b class="row" style="gap:8px">${I('lock')} Unlock the ${esc(packOf(pack).name)} pack</b>
-    <p class="small muted" style="margin:4px 0 10px">Photos, identification notes, habitat, distribution and the Identify helper. Safety information and recording are always free.</p>
+    <p class="small muted" style="margin:4px 0 10px">The team’s identification notes, habitat, calls and field notes. Photos, maps and recording are always free.</p>
     <div class="row wrap">${opts.map((o) => `<button class="btn btn-primary btn-sm" data-buy="${pack}|${o.region}">${esc(regionName(o.region))} · ${U.rupees(o.total)}/yr</button>`).join('') || '<span class="small muted">No price set for this region yet.</span>'}</div></div>`;
 }
 document.addEventListener('click', (e) => { const b = e.target.closest('[data-buy]'); if (!b) return; const [pack, region] = b.dataset.buy.split('|'); openStore(region, [pack]); });
@@ -1457,7 +1567,7 @@ function openSpecies(id) {
   spPage = { id, back: S.view === 'species' ? spPage.back : S.view, map: null, y: scrollY };
   show('species');
 }
-// ── public reference data for species pages: photos (iNaturalist), description (Wikipedia), world range (GBIF) ──
+// ── public reference data for species pages: photos (iNaturalist) and world range (GBIF); descriptions are written by reviewers ──
 // Everything is credited on the page and cached on the phone, so a species opened once works offline.
 const EXT = { mem: {}, inflight: {} };
 const extKey = (sci) => 'hw_ext_' + sci.toLowerCase().replace(/[^a-z]+/g, '_');
@@ -1473,7 +1583,7 @@ async function extBasic(sci) {
   return (EXT.inflight[k] = (async () => {
     const j = await getJSON(`https://api.inaturalist.org/v1/taxa?q=${encodeURIComponent(sci)}&rank=species,subspecies&per_page=3`);
     const t = (j?.results || []).find((x) => x.name?.toLowerCase() === sci.toLowerCase()) || null;
-    const info = { at: Date.now(), inat: t?.id || null, photo: t?.default_photo ? { url: t.default_photo.medium_url, sq: t.default_photo.square_url, att: t.default_photo.attribution || '' } : null, wiki: t?.wikipedia_url || '' };
+    const info = { at: Date.now(), inat: t?.id || null, photo: t?.default_photo ? { url: t.default_photo.medium_url, sq: t.default_photo.square_url, att: t.default_photo.attribution || '' } : null };
     try { U.lsSet(k, info); } catch {}
     delete EXT.inflight[k];
     return (EXT.mem[k] = info);
@@ -1484,15 +1594,13 @@ async function extFull(sci) {
   const base = (await extBasic(sci)) || {};
   if (base.full) return base;
   if (!navigator.onLine) return base;
-  const [taxon, wiki, gbif] = await Promise.all([
+  const [taxon, gbif] = await Promise.all([
     base.inat ? getJSON(`https://api.inaturalist.org/v1/taxa/${base.inat}`) : null,
-    getJSON(`https://en.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(sci.replace(/ /g, '_'))}`),
     getJSON(`https://api.gbif.org/v1/species/match?name=${encodeURIComponent(sci)}&strict=true`),
   ]);
   const tp = taxon?.results?.[0]?.taxon_photos || [];
   const full = { ...base, full: true,
     photos: tp.slice(0, 8).map((x) => ({ url: (x.photo.medium_url || x.photo.url || '').replace('/square.', '/medium.'), att: x.photo.attribution || '' })).filter((p) => p.url),
-    summary: wiki?.type === 'standard' ? wiki.extract || '' : '', wikiUrl: wiki?.content_urls?.desktop?.page || base.wiki || '',
     gbif: gbif?.usageKey && gbif.matchType !== 'NONE' ? gbif.usageKey : null,
     inatObs: taxon?.results?.[0]?.observations_count || null };
   try { U.lsSet(extKey(sci), full); } catch {}
@@ -1526,7 +1634,7 @@ async function renderSpeciesPage() {
   const entry = (packEntries(S.region) || []).find((e) => e.id === id) || (packEntries(PACK()) || []).find((e) => e.id === id);
   let media = MEDIA_CACHE[id] || U.lsGet('hw_media_' + id, []);
   let ext = EXT.mem[extKey(s.sci)] || U.lsGet(extKey(s.sci), null) || {};
-  let pub = null;
+  let pub = null, notes = U.lsGet('hw_notes_' + id, []);
   const draw = () => {
     const own = (f?.images || []).map((i) => (typeof i === 'string' ? { url: i } : i)).filter((i) => i.url);
     const mimg = media.filter((m) => m.kind === 'image').map((m) => ({ url: m.url, credit: m.credit, license: m.license, caption: m.caption || m.title }));
@@ -1535,7 +1643,7 @@ async function renderSpeciesPage() {
     const videos = media.filter((m) => m.kind === 'video'), calls = media.filter((m) => m.kind === 'audio'), papers = media.filter((m) => m.kind === 'paper');
     const mine = allMyObs().filter((o) => o.species_id === id && o.review_status !== 'rejected').sort((a, b) => a.observed_at.localeCompare(b.observed_at));
     const ownText = [f?.id_notes, f?.behaviour].filter(Boolean).join(' ');
-    const about = ownText || ext.summary || '';
+    const SECT = { description: 'Description', identification: 'Identification', habitat: 'Habitat', behaviour: 'Behaviour', distribution: 'Distribution', similar: 'Similar species', notes: 'Notes' };
     const isVid = (u) => /\.(mp4|webm|mov|m4v)(\?|$)/i.test(u);
     const yt = (u) => (u.match(/(?:youtu\.be\/|youtube\.com\/(?:watch\?v=|embed\/|shorts\/))([\w-]{11})/) || [])[1];
     const tag = entry?.tag || '';
@@ -1554,10 +1662,11 @@ async function renderSpeciesPage() {
       <div class="sp-body">
         <div class="row" style="align-items:flex-start;gap:12px"><div class="grow"><h1 class="sp-name">${esc(s.common)}</h1><div class="sp-sci"><i>${esc(s.sci)}</i> ${esc(f?.authority || s.authority || '')}</div></div>
           ${calls.length ? `<button class="sp-sound" id="sp-play" aria-label="Play call">${I('play')}</button>` : ''}</div>
-        <div class="chips" style="margin-top:10px">${tag ? `<span class="tagpill ${isEnd(tag) ? 'end' : ''}">${esc(TAGS[tag] || tag)}</span>` : ''}${pills(s)}</div>
+        <div class="chips" style="margin-top:10px">${tag ? `<span class="tagpill ${isEnd(tag) ? 'end' : ''}">${esc(TAGS[tag] || tag)}</span>` : ''}${isEnd(tag) ? pills(s).replace(/<span class="pill end">Endemic<\/span>/, '') : pills(s)}</div>
         ${mine.length ? `<div class="note ok">${I('circle-check')}<span>You have recorded it ${mine.length} time${mine.length > 1 ? 's' : ''}: first ${fmtDate(mine[0].observed_at)}, last ${fmtDate(mine[mine.length - 1].observed_at)}.</span></div>` : ''}
-        ${s.venom === 'venomous' ? `<div class="safety venom"><b>${I('triangle-alert')} Venomous: medically significant.</b> Never handle. After a bite: keep the person still and calm, remove rings and tight items, do not cut, suck or tie the wound, and go straight to a hospital with anti-venom. Emergency: 108.</div>` : ''}
-        ${about ? `<p class="sp-desc">${esc(about)}</p>${!ownText && ext.summary ? `<p class="tiny muted">From <a href="${esc(ext.wikiUrl)}" target="_blank" rel="noopener">Wikipedia</a> (CC BY-SA)</p>` : ''}` : `<p class="muted">${navigator.onLine ? 'Loading description…' : 'Connect once to load the description.'}</p>`}
+        ${ownText ? `<p class="sp-desc">${esc(ownText)}</p>` : ''}
+        ${notes.map((n) => `<div class="rnote"><h4>${esc(SECT[n.section] || 'Description')}</h4><p>${esc(n.body)}</p>${n.sources ? `<p class="tiny muted">Sources: ${esc(n.sources)}</p>` : ''}<p class="tiny muted">Written by @${esc(n.author_name || 'reviewer')} · approved ${fmtDate(n.decided_at || n.created_at)}</p></div>`).join('')}
+        ${!ownText && !notes.length ? `<p class="muted small">No description yet. HerpWatch reviewers write the species descriptions; they appear here once approved.</p>` : ''}
         <div class="facts">${fact('Family', s.family)}${fact('Order', s.order)}${fact('Size', f?.size)}${fact('Habitat', f?.habitat)}${fact('Active', { day: 'By day', night: 'At night', dusk: 'Dusk and night', any: 'Day and night' }[f?.traits?.time])}${fact('IUCN', IUCN[s.iucn]?.name)}</div>
         ${f ? '' : packsRequired() ? unlockOffer(s.pack) : ''}
         ${calls.length ? `<h2 class="sp-h">Calls</h2>${calls.map((c, i) => `<div class="sp-audio"><b>${esc(c.title || 'Call ' + (i + 1))}</b><audio controls preload="none" src="${esc(c.url)}" ${i === 0 ? 'id="sp-a0"' : ''}></audio><span class="tiny muted">${esc([c.caption, c.credit && '© ' + c.credit, c.license].filter(Boolean).join(' · '))}</span></div>`).join('')}` : ''}
@@ -1578,7 +1687,6 @@ async function renderSpeciesPage() {
           ${['frog', 'toad', 'caecilian'].includes(s.group) ? `<a class="paper" href="https://amphibiansoftheworld.amnh.org/amphib/basic_search?basic_query=${encodeURIComponent(s.sci)}" target="_blank" rel="noopener">${I('book-open')}<span class="grow">Amphibian Species of the World</span>${I('chevron-right')}</a>` : `<a class="paper" href="https://reptile-database.reptarium.cz/species?genus=${encodeURIComponent(s.sci.split(' ')[0])}&species=${encodeURIComponent(s.sci.split(' ')[1] || '')}" target="_blank" rel="noopener">${I('book-open')}<span class="grow">The Reptile Database</span>${I('chevron-right')}</a>`}
           ${ext.inat ? `<a class="paper" href="https://www.inaturalist.org/taxa/${ext.inat}" target="_blank" rel="noopener">${I('camera')}<span class="grow">iNaturalist${ext.inatObs ? ` · ${ext.inatObs.toLocaleString('en-IN')} observations worldwide` : ''}</span>${I('chevron-right')}</a>` : ''}
           ${ext.gbif ? `<a class="paper" href="https://www.gbif.org/species/${ext.gbif}" target="_blank" rel="noopener">${I('map')}<span class="grow">GBIF occurrence records</span>${I('chevron-right')}</a>` : ''}
-          ${ext.wikiUrl ? `<a class="paper" href="${esc(ext.wikiUrl)}" target="_blank" rel="noopener">${I('info')}<span class="grow">Wikipedia</span>${I('chevron-right')}</a>` : ''}
         </div>
         <p class="small" style="margin-top:14px"><a href="feedback.html?species=${encodeURIComponent(s.id)}">${I('flag')} Report a mistake on this page</a></p>
         <button class="btn primary btn-block" id="sp-rec" style="margin:16px 0 8px;min-height:50px">${I('plus')} ${SES() && !SES().stopped ? 'Add to my checklist' : 'Record this species'}</button>
@@ -1599,6 +1707,7 @@ async function renderSpeciesPage() {
   if (isOnline() && S.me && !S.me.guest) {
     jobs.push(api.speciesMedia(id).then((m) => { MEDIA_CACHE[id] = m; try { U.lsSet('hw_media_' + id, m); } catch {} if (still() && JSON.stringify(m) !== JSON.stringify(media)) { media = m; draw(); } }).catch(() => {}));
     jobs.push(api.publicObservations({ species: id, limit: 2000 }).then((p) => { pub = p; if (still()) draw(); }).catch(() => {}));
+    jobs.push(api.speciesNotes(id).then((n) => { try { U.lsSet('hw_notes_' + id, n); } catch {} if (still() && JSON.stringify(n) !== JSON.stringify(notes)) { notes = n; draw(); } }).catch(() => {}));
   }
   await Promise.all(jobs);
 }

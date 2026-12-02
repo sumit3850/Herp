@@ -14,6 +14,7 @@ import { EmptyState, PageHeader, RegionSelect, SearchInput } from "@/components/
 import { useAction, useData } from "@/lib/store";
 import { fmtDateTime } from "@/lib/format";
 import type { Region, ReviewerSubmission } from "@/lib/hw";
+import { NOTE_SECTIONS, type SpeciesNote } from "@/pages/species-media";
 
 const KIND_LABEL: Record<ReviewerSubmission["kind"], string> = {
   new_species: "New species", species_update: "Species / taxonomy change", regional_checklist: "Regional checklist", checklist_change: "Checklist change", reference_photo: "Reference photo",
@@ -49,6 +50,7 @@ export function ProposalsPage() {
         description={isAdmin ? "Changes proposed by reviewers: new species, taxonomy corrections, regional checklists and reference photos. Nothing changes until you approve it." : "Propose new species, taxonomy corrections, regional checklists or reference photos. The Admin reviews each proposal."}
         actions={<Button onClick={() => setCreating(true)}><Plus /> New proposal</Button>}
       />
+      {isAdmin && <PendingNotes />}
       <div className="flex gap-2">{(["pending", "approved", "rejected"] as const).map((k) => <button key={k} onClick={() => setTab(k)} className={`rounded-full border px-3 py-1 text-sm capitalize ${tab === k ? "border-primary bg-primary/10 text-primary" : "hover:bg-accent"}`}>{k} <b>{count(k)}</b></button>)}</div>
       <Card>
         {rows === null ? <p className="p-6 text-sm text-muted-foreground">Loading…</p> : !list.length ? <EmptyState icon={GitPullRequest} title={`No ${tab} proposals`} /> : (
@@ -261,5 +263,34 @@ export function SettingsPage() {
           </CardContent></Card>
       </div>
     </div>
+  );
+}
+
+/* species descriptions written by reviewers, waiting for the Admin */
+function PendingNotes() {
+  const { hw, spById } = useData();
+  const act = useAction();
+  const api = hw.api as unknown as { admin: { speciesNotes(status?: string | null): Promise<SpeciesNote[]>; decideSpeciesNote(id: string, approve: boolean, note?: string): Promise<void> } };
+  const [rows, setRows] = React.useState<SpeciesNote[]>([]);
+  const load = React.useCallback(async () => { try { setRows(await api.admin.speciesNotes("pending")); } catch { setRows([]); } }, [api]);
+  React.useEffect(() => { load(); }, [load]);
+  if (!rows.length) return null;
+  return (
+    <Card>
+      <CardHeader><CardTitle className="text-base">Species descriptions waiting for approval ({rows.length})</CardTitle><CardDescription>Written by reviewers. Approved text appears on the species page in the app, credited to its author.</CardDescription></CardHeader>
+      <CardContent className="flex flex-col gap-3">
+        {rows.map((n) => (
+          <div key={n.id} className="rounded-md border p-3">
+            <p className="text-sm"><b>{spById[n.species_id]?.common || n.species_id}</b> · {NOTE_SECTIONS[n.section] || n.section} · <span className="text-muted-foreground">@{n.author_name}</span></p>
+            <p className="mt-1 whitespace-pre-wrap text-sm">{n.body}</p>
+            {n.sources && <p className="mt-1 text-xs text-muted-foreground">Sources: {n.sources}</p>}
+            <div className="mt-2 flex gap-2">
+              <Button size="sm" onClick={() => act(async () => { await api.admin.decideSpeciesNote(n.id, true); await load(); }, "Approved")}><Check /> Approve</Button>
+              <Button size="sm" variant="outline" className="text-destructive" onClick={() => { const why = prompt("Note to the reviewer (optional)") ?? ""; act(async () => { await api.admin.decideSpeciesNote(n.id, false, why); await load(); }, "Rejected"); }}><X /> Reject</Button>
+            </div>
+          </div>
+        ))}
+      </CardContent>
+    </Card>
   );
 }

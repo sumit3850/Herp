@@ -362,9 +362,9 @@
     },
 
     // ── field data (the field app queues these and replays them when online) ──
-    async uploadPhoto(blob, path) {
+    async uploadPhoto(blob, path, contentType = 'image/jpeg') {
       need();
-      const { error } = await sb.storage.from('photos').upload(path, blob, { contentType: 'image/jpeg', upsert: true });
+      const { error } = await sb.storage.from('photos').upload(path, blob, { contentType: blob.type || contentType, upsert: true });
       if (error && !/exists|duplicate/i.test(error.message)) throw new Error(error.message);
       return sb.storage.from('photos').getPublicUrl(path).data.publicUrl;
     },
@@ -419,6 +419,12 @@
         .sort((a, b) => (a.order || '').localeCompare(b.order || '') || (a.family || '').localeCompare(b.family || '') || a.sci.localeCompare(b.sci))
         .map((s, i) => ({ n: i + 1, id: s.id, common: s.common, sci: s.sci, family: s.family, order: s.order, group: s.group, tag: s.status === 'introduced' ? 'I' : s.status === 'endemic' || s.endemic ? 'E' : '', status: s.status }));
     },
+    /** reviewer-written descriptions approved by the Admin (several reviewers can contribute) */
+    async speciesNotes(id) { need(); const r = await sb.from('species_notes').select('id,section,body,sources,author_name,decided_at,created_at').eq('species_id', id).eq('status', 'approved').order('created_at'); return r.error ? [] : r.data; },
+    /** snake rescue log (private to the rescuer) */
+    async saveRescue(r) { need(); const m = await me(); ok(await sb.from('rescues').upsert({ ...pick(r, ['id', 'species_id', 'species_text', 'count', 'rescued_at', 'lat', 'lng', 'accuracy_m', 'location_name', 'state_code', 'district_code', 'island_code', 'situation', 'outcome', 'release_lat', 'release_lng', 'release_place', 'released_at', 'notes', 'photos']), user_id: m.id })); },
+    async deleteRescue(id) { need(); ok(await sb.from('rescues').delete().eq('id', id)); },
+    async myRescues() { need(); const m = await me(); const r = await sb.from('rescues').select('*').eq('user_id', m.id).order('rescued_at', { ascending: false }).limit(2000); return r.error ? [] : r.data; },
     async nearbySpecies(lat, lng, km = 10, days = 3650) { need(); return ok(await sb.rpc('nearby_species', { p_lat: lat, p_lng: lng, p_km: km, p_days: days })); },
     async speciesMedia(id) { need(); return ok(await sb.from('species_media').select('*').eq('species_id', id).order('kind').order('sort').order('created_at')); },
     async publicStats() { need(); return ok(await sb.rpc('public_stats')); },
@@ -521,11 +527,17 @@
       async addMedia(m) { need(); const me_ = await me(); return ok(await sb.from('species_media').insert({ ...pick(m, ['species_id', 'kind', 'url', 'storage_path', 'title', 'caption', 'credit', 'license', 'citation', 'doi', 'year', 'sort']), added_by: me_.id }).select().single()); },
       async updateMedia(id, patch) { need(); ok(await sb.from('species_media').update(pick(patch, ['title', 'caption', 'credit', 'license', 'citation', 'doi', 'year', 'sort'])).eq('id', id)); },
       async deleteMedia(id) { need(); ok(await sb.from('species_media').delete().eq('id', id)); },
+      async speciesNotes(status = null) { need(); let q = sb.from('species_notes').select('*').order('created_at', { ascending: false }).limit(1000); if (status) q = q.eq('status', status); return ok(await q); },
+      async addSpeciesNote(n) { need(); const m = await me(); return ok(await sb.from('species_notes').insert({ species_id: n.species_id, section: n.section || 'description', body: n.body, sources: n.sources || '', author_id: m.id }).select().single()); },
+      async updateSpeciesNote(id, patch) { need(); ok(await sb.from('species_notes').update(pick(patch, ['body', 'sources', 'section'])).eq('id', id)); },
+      async decideSpeciesNote(id, approve, note = '') { need(); ok(await sb.from('species_notes').update({ status: approve ? 'approved' : 'rejected', decision_note: note }).eq('id', id)); },
+      async deleteSpeciesNote(id) { need(); ok(await sb.from('species_notes').delete().eq('id', id)); },
+      async rescues() { need(); return withUsernames(ok(await sb.from('rescues').select('*').order('rescued_at', { ascending: false }).limit(3000))); },
       async setSetting(key, value) { need(); ok(await sb.from('platform_settings').upsert({ key, value, updated_at: new Date().toISOString() })); },
       /** complete platform export (Admin): every table the Admin can read */
       async exportAll() {
         need();
-        const tables = ['profiles', 'regions', 'species', 'species_media', 'checklist', 'trips', 'sightings', 'photos', 'observation_reviews', 'track_points', 'reviewer_submissions', 'roadkill_surveys', 'roadkill_records', 'feedback', 'access_requests', 'audit_log', 'platform_settings', 'pack_prices', 'entitlements'];
+        const tables = ['profiles', 'regions', 'species', 'species_media', 'species_notes', 'rescues', 'checklist', 'trips', 'sightings', 'photos', 'observation_reviews', 'track_points', 'reviewer_submissions', 'roadkill_surveys', 'roadkill_records', 'feedback', 'access_requests', 'audit_log', 'platform_settings', 'pack_prices', 'entitlements'];
         const out = {};
         for (const t of tables) {
           const rows = []; let from = 0;

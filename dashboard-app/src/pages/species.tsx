@@ -1,6 +1,6 @@
 import * as React from "react";
 import { BookOpen, Download, Images, Pencil, Plus, Trash2, Upload } from "lucide-react";
-import { MediaDialog } from "@/pages/species-media";
+import { MediaDialog, NotesDialog } from "@/pages/species-media";
 
 import { Button } from "@/components/ui/button";
 import { Card, CardHeader } from "@/components/ui/card";
@@ -26,6 +26,7 @@ export function SpeciesPage({ startNew }: { startNew?: boolean }) {
   const [edit, setEdit] = React.useState<Species | null>(startNew && packs[0] ? blank(packs[0].id) : null);
   const [importing, setImporting] = React.useState(false);
   const [mediaFor, setMediaFor] = React.useState<Species | null>(null);
+  const [notesFor, setNotesFor] = React.useState<Species | null>(null);
   React.useEffect(() => { if (startNew && packs[0] && !edit) setEdit(blank(packs[0].id)); }, [startNew, packs]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const list = species.filter((s) => (!pack || s.pack === pack) && (!q || `${s.common} ${s.sci} ${s.family}`.toLowerCase().includes(q.toLowerCase())));
@@ -62,6 +63,7 @@ export function SpeciesPage({ startNew }: { startNew?: boolean }) {
                   <TableCell className="text-right font-mono text-sm">{s.images?.length || 0}</TableCell>
                   <TableCell className="text-right">
                     <div className="flex justify-end gap-1">
+                    <Button size="sm" variant="ghost" title="Write the species description" onClick={() => setNotesFor(s)}><Pencil /> Write</Button>
                     <Button size="sm" variant="ghost" title="Photos, videos, calls, research papers" onClick={() => setMediaFor(s)}><Images /> Media</Button>
                     {isReviewer && <Button size="sm" variant="ghost" title="Update distribution, conservation, photos" onClick={() => setEdit(s)}><Pencil /> Annotate</Button>}
                     {isAdmin && <>
@@ -79,6 +81,7 @@ export function SpeciesPage({ startNew }: { startNew?: boolean }) {
       {edit && <SpeciesForm initial={edit} onClose={() => setEdit(null)} />}
       <ImportDialog open={importing} onClose={() => setImporting(false)} />
       {mediaFor && <MediaDialog species={mediaFor} onClose={() => setMediaFor(null)} />}
+      {notesFor && <NotesDialog species={notesFor} onClose={() => setNotesFor(null)} />}
     </div>
   );
 }

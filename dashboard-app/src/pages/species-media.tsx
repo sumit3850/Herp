@@ -111,3 +111,50 @@ export function MediaDialog({ species, onClose }: { species: Species; onClose: (
     </Dialog>
   );
 }
+
+/* ───────── reviewer-written descriptions (shown in the app once the Admin approves) ───────── */
+export interface SpeciesNote { id: string; species_id: string; author_id: string | null; author_name: string; section: string; body: string; sources: string; status: "pending" | "approved" | "rejected"; decision_note: string; created_at: string; decided_at: string | null }
+export const NOTE_SECTIONS: Record<string, string> = { description: "Description", identification: "Identification", habitat: "Habitat", behaviour: "Behaviour", distribution: "Distribution", similar: "Similar species", notes: "Notes" };
+type NotesApi = { admin: { speciesNotes(status?: string | null): Promise<SpeciesNote[]>; addSpeciesNote(n: Partial<SpeciesNote>): Promise<SpeciesNote>; updateSpeciesNote(id: string, p: Partial<SpeciesNote>): Promise<void>; decideSpeciesNote(id: string, approve: boolean, note?: string): Promise<void>; deleteSpeciesNote(id: string): Promise<void> } };
+export function NotesDialog({ species, onClose }: { species: Species; onClose: () => void }) {
+  const { hw, me, isAdmin } = useData();
+  const act = useAction();
+  const api = hw.api as unknown as NotesApi;
+  const [items, setItems] = React.useState<SpeciesNote[] | null>(null);
+  const [f, setF] = React.useState({ section: "description", body: "", sources: "" });
+  const load = React.useCallback(async () => { try { setItems((await api.admin.speciesNotes()).filter((n) => n.species_id === species.id)); } catch { setItems([]); } }, [api, species.id]);
+  React.useEffect(() => { load(); }, [load]);
+  return (
+    <Dialog open onOpenChange={(o) => !o && onClose()}>
+      <DialogContent className="max-h-[92vh] max-w-2xl overflow-y-auto">
+        <DialogHeader>
+          <DialogTitle>Description of {species.common} <i className="font-normal text-muted-foreground">{species.sci}</i></DialogTitle>
+          <DialogDescription>Write in your own words, from the literature and field experience. It appears on the species page in the app once the Admin approves it, credited to you. Several reviewers can contribute.</DialogDescription>
+        </DialogHeader>
+        <div className="grid gap-3 rounded-lg border p-4">
+          <div className="grid gap-1.5"><Label htmlFor="sn-sec">Section</Label><NativeSelect id="sn-sec" value={f.section} onChange={(e) => setF({ ...f, section: e.target.value })}>{Object.entries(NOTE_SECTIONS).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</NativeSelect></div>
+          <div className="grid gap-1.5"><Label htmlFor="sn-body">Text</Label><Textarea id="sn-body" rows={6} maxLength={6000} value={f.body} onChange={(e) => setF({ ...f, body: e.target.value })} placeholder="Size and shape, colour and pattern, scalation, how to tell it from similar species, habitat and habits in the islands…" /></div>
+          <div className="grid gap-1.5"><Label htmlFor="sn-src">Sources</Label><Input id="sn-src" value={f.sources} onChange={(e) => setF({ ...f, sources: e.target.value })} placeholder="e.g. Chandramouli 2022, Zootaxa 5209; own field notes" /></div>
+          <Button className="justify-self-start" disabled={f.body.trim().length < 20} onClick={() => act(async () => { await api.admin.addSpeciesNote({ species_id: species.id, ...f, body: f.body.trim() }); setF({ ...f, body: "", sources: "" }); await load(); }, isAdmin ? "Saved: approve it below to publish" : "Sent to the Admin for approval")}>Submit for approval</Button>
+        </div>
+        {items === null ? <p className="text-sm text-muted-foreground">Loading…</p> : !items.length ? <p className="text-sm text-muted-foreground">No descriptions yet.</p> : (
+          <div className="flex flex-col gap-3">
+            {items.map((n) => (
+              <div key={n.id} className="rounded-md border p-3">
+                <div className="flex flex-wrap items-center gap-2 text-xs"><Badge variant={n.status === "approved" ? "success" : n.status === "rejected" ? "destructive" : "secondary"}>{n.status}</Badge><b>{NOTE_SECTIONS[n.section] || n.section}</b><span className="text-muted-foreground">by @{n.author_name || "reviewer"}</span></div>
+                <p className="mt-2 whitespace-pre-wrap text-sm">{n.body}</p>
+                {n.sources && <p className="mt-1 text-xs text-muted-foreground">Sources: {n.sources}</p>}
+                {n.decision_note && <p className="mt-1 text-xs">Admin: {n.decision_note}</p>}
+                <div className="mt-2 flex gap-2">
+                  {isAdmin && n.status !== "approved" && <Button size="sm" onClick={() => act(async () => { await api.admin.decideSpeciesNote(n.id, true); await load(); }, "Approved: now shown in the app")}>Approve</Button>}
+                  {isAdmin && n.status === "pending" && <Button size="sm" variant="outline" onClick={() => { const why = prompt("Note to the reviewer (optional)") ?? ""; act(async () => { await api.admin.decideSpeciesNote(n.id, false, why); await load(); }, "Rejected"); }}>Reject</Button>}
+                  {(isAdmin || (n.author_id === me.id && n.status === "pending")) && <Button size="sm" variant="ghost" className="text-destructive" onClick={() => { if (confirm("Delete this description?")) act(async () => { await api.admin.deleteSpeciesNote(n.id); await load(); }, "Deleted"); }}><Trash2 /></Button>}
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+      </DialogContent>
+    </Dialog>
+  );
+}

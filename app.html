@@ -595,6 +595,31 @@ nav.side button.on .i{background:var(--accent)!important}
 :root.nightred img,:root.nightred .leaflet-container{filter:grayscale(1) sepia(1) saturate(4) hue-rotate(-40deg) brightness(.6)}
 :root.nightred .sr-cnt.has{color:#000}
 .ses-ic.on{color:var(--accent);background:var(--accent-soft)}
+
+/* ═══════════ v11: one font family, six sizes (12 · 14 · 16 · 20 · 28 · 44), weights 400 / 600 / 700 ═══════════ */
+:root{--fs1:12px;--fs2:14px;--fs3:16px;--fs4:20px;--fs5:28px;--fs6:44px;--display:"Barlow",Arial,Helvetica,sans-serif;--mono:"Barlow",Arial,sans-serif}
+body,button,input,select,textarea,h1,h2,h3,h4,.btn,.chip{font-family:"Barlow",Arial,Helvetica,sans-serif}
+body{font-size:var(--fs3);line-height:1.4}
+h1,.page,h1.page,.sp-name,.rv-date{font-size:var(--fs5)!important;font-weight:700!important;letter-spacing:-.2px}
+h2,.sp-h,.sect h3,h3{font-size:var(--fs4)!important;font-weight:700!important;letter-spacing:0;text-transform:none!important;color:var(--ink)}
+header.bar h1{font-size:var(--fs4)!important;color:var(--ink-soft)}.hlogo{font-size:var(--fs4)}
+.sr-tap b,.sp .nm b,.ckrow .t,.packchip b,.setrow b,.fam,.kpi b,.statcard b{font-size:var(--fs3)!important}
+.statcard b,.kpis b,.sptile b,.sr-cnt,.numedit input{font-weight:700}
+.kpis b,.statcard b{font-size:var(--fs5)!important}
+.sr-cnt{font-size:var(--fs4)!important}.numedit input{font-size:var(--fs5)!important}
+.sblock .big,.timer,.bigtime{font-size:var(--fs6)!important;font-weight:600!important}
+.ses-top>b{font-size:var(--fs4)!important}
+.sr-tap i,.sp .nm i,.ckrow .s,.small,.chip,.btn,label,.fld>label,.packchip small,.lab,.sblock .lab,.legend,.sp-sci,.sp-desc,.rnote p,.facts b,.kv p,input,select,textarea{font-size:var(--fs2)!important}
+.sp-desc,.rnote p{font-size:var(--fs3)!important;line-height:1.55}
+.tiny,.sp .n,.tag,.badge,.kpis span,.facts span,.season small,.sptile small,.fam small,.acc,.vline,.sp .days,nav.side button .l,.lab2{font-size:var(--fs1)!important}
+.bigstart,.ses-stop{font-size:var(--fs4)!important}
+.chip.small{font-size:var(--fs1)!important}
+/* simpler checklist header */
+.addq{display:flex;align-items:center;gap:8px;width:100%;padding:12px;margin-top:8px;border:1.5px dashed var(--accent);border-radius:8px;background:var(--accent-soft);color:var(--accent);font-weight:600;text-align:left}
+#r-mine{white-space:nowrap}
+.lab2{margin:14px 0 6px;color:var(--ink-soft);text-transform:uppercase;letter-spacing:.4px}
+.rnote{border-left:3px solid var(--accent);padding:2px 0 2px 12px;margin:14px 0}.rnote h4{font-size:var(--fs1);text-transform:uppercase;letter-spacing:.4px;color:var(--ink-soft);margin-bottom:4px}.rnote p{margin:2px 0}
+.ethics{margin:10px 0 0 18px;display:flex;flex-direction:column;gap:8px}
 </style>
 </head>
 <body>

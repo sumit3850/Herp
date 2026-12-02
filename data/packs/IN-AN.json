@@ -243,21 +243,6 @@
    "source": "Garg et al. 2022 Zoological Studies 61:2; ASW"
   },
   {
-   "common": "Ornate Narrow-mouthed Frog",
-   "sci": "Microhyla ornata",
-   "authority": "(Duméril & Bibron, 1841)",
-   "order": "Anura",
-   "family": "Microhylidae",
-   "group": "frog",
-   "range": "Andaman & Nicobar",
-   "tag": "?",
-   "venom": "non",
-   "toxic": "non",
-   "iucn": "LC",
-   "notes": "Older listings include A&N; not supported by recent revisions.",
-   "source": "Wikipedia (M. ornata); Garg et al. 2019 Vertebrate Zoology 69"
-  },
-  {
    "common": "Chola Copper-cheeked Frog",
    "sci": "Hylarana chozhai",
    "authority": "Naveen, Chandramouli, Praveenraj & Babu, 2025",
@@ -316,21 +301,6 @@
    "iucn": "NT",
    "notes": "Great & Little Nicobar, Pilo Milo; Nicobar 'P. leucomystax' records belong here.",
    "source": "ASW P. insularis entry; Chandramouli 2018 Spixiana 41:147-154"
-  },
-  {
-   "common": "Common Tree Frog",
-   "sci": "Polypedates leucomystax",
-   "authority": "(Gravenhorst, 1829)",
-   "order": "Anura",
-   "family": "Rhacophoridae",
-   "group": "frog",
-   "range": "Nicobar",
-   "tag": "?",
-   "venom": "non",
-   "toxic": "non",
-   "iucn": "LC",
-   "notes": "Old Nicobar records refer to P. insularis (ASW).",
-   "source": "ASW P. insularis and P. leucomystax entries"
   },
   {
    "common": "Striped Bubble-nest Frog",
@@ -753,21 +723,6 @@
    "source": "Gaitonde et al. 2020 Sci. Rep. (day gecko paper); RepFocus Great Nicobar"
   },
   {
-   "common": "Tokay Gecko",
-   "sci": "Gekko gecko",
-   "authority": "(Linnaeus, 1758)",
-   "order": "Squamata",
-   "family": "Gekkonidae",
-   "group": "gecko",
-   "range": "Andaman & Nicobar",
-   "tag": "?",
-   "venom": "non",
-   "toxic": "non",
-   "iucn": "LC",
-   "notes": "Island reports lack vouchers; considered erroneous (Das 1999)",
-   "source": "Reptile Database / RepFocus note citing Das 1999"
-  },
-  {
    "common": "Nicobar Gliding Gecko",
    "sci": "Gekko nicobarensis",
    "authority": "(Das & Vijayakumar, 2009)",
@@ -1158,6 +1113,21 @@
    "source": "Vijayakumar & David 2006"
   },
   {
+   "common": "Sunbeam Snake",
+   "sci": "Xenopeltis unicolor",
+   "authority": "Reinwardt in Boie, 1827",
+   "order": "Squamata",
+   "family": "Xenopeltidae",
+   "group": "snake",
+   "range": "Nicobar",
+   "tag": "",
+   "venom": "non",
+   "toxic": "non",
+   "iucn": "LC",
+   "notes": "Iridescent burrowing snake of leaf litter and humus on Great Nicobar; Nicobar population genetically distinct (Sivaperuman et al. 2023).",
+   "source": "Tiwari 1992 JBNHS 89(3):383 (first record, Great Nicobar); Sivaperuman et al. 2023 Ecol. Genet. Genomics (molecular phylogeny, A&N population); seen as search excerpts"
+  },
+  {
    "common": "Common Sand Boa",
    "sci": "Eryx conicus",
    "authority": "(Schneider, 1801)",
@@ -1259,7 +1229,7 @@
    "venom": "mild",
    "toxic": "non",
    "iucn": "LC",
-   "notes": "Narcondam only (first record 2021); Great Nicobar record deleted (Chandramouli 2017)",
+   "notes": "In the A&N Islands known only from Narcondam Island; the Great Nicobar record was struck off.",
    "source": "Chandramouli 2022, Zootaxa 5209(3)"
   },
   {
@@ -1381,6 +1351,21 @@
    "iucn": "NE",
    "notes": "Great Nicobar only; earlier reported as L. subcinctus; EN proposed",
    "source": "Naveen et al. 2025, Evol. Syst. 9(2)"
+  },
+  {
+   "common": "Malayan Banded Wolf Snake",
+   "sci": "Lycodon subcinctus",
+   "authority": "Boie, 1827",
+   "order": "Squamata",
+   "family": "Colubridae",
+   "group": "snake",
+   "range": "Nicobar",
+   "tag": "?",
+   "venom": "non",
+   "toxic": "non",
+   "iucn": "LC",
+   "notes": "Recorded from six islands of the Nancowry (central Nicobar) group. The Great Nicobar 'subcinctus' records are now L. irwini (2025), so the identity of central Nicobar populations needs re-checking.",
+   "source": "Vijayakumar & David 2006 Hamadryad 30 (Nancowry group); Harikrishnan et al. 2010 JoTT (Great Nicobar specimen); Naveen et al. 2025 Evol. Syst. 9(2) (L. irwini restricted to Great Nicobar); seen as search excerpts"
   },
   {
    "common": "Tiwari's Wolf Snake",
@@ -1533,6 +1518,51 @@
    "source": "Herpetofauna of A&N (2018); Das 1999"
   },
   {
+   "common": "Ornate Reef Sea Snake",
+   "sci": "Hydrophis ornatus",
+   "authority": "(Gray, 1842)",
+   "order": "Squamata",
+   "family": "Elapidae",
+   "group": "snake",
+   "range": "Andaman & Nicobar",
+   "tag": "M",
+   "venom": "venomous",
+   "toxic": "non",
+   "iucn": "LC",
+   "notes": "Reef and shallow-bay sea snake. Distira andamanica Annandale, 1905, described from the Andamans, is its synonym. Range sources list A&N.",
+   "source": "Plazi treatment 'Distira andamanica Annandale, 1905' (synonym of H. ornatus); Wikipedia 'Hydrophis ornatus' range incl. Andaman & Nicobar; seen as search excerpts"
+  },
+  {
+   "common": "Yellow Sea Snake",
+   "sci": "Hydrophis spiralis",
+   "authority": "(Shaw, 1802)",
+   "order": "Squamata",
+   "family": "Elapidae",
+   "group": "snake",
+   "range": "Andaman & Nicobar",
+   "tag": "M",
+   "venom": "venomous",
+   "toxic": "non",
+   "iucn": "LC",
+   "notes": "Large sea snake (to ~2.7 m). Range given as India incl. Andaman & Nicobar Is.; held in ZSI collections, which include Port Blair and Nicobar sea snake material (Ahmed 1975). Locality detail not verified.",
+   "source": "Wikipedia 'Hydrophis spiralis' ('India (incl. Andaman & Nicobar Is.)'); Ahmed 1975 J. Mar. Biol. Ass. India 17(1):73-81; seen as search excerpts"
+  },
+  {
+   "common": "Annulated Sea Snake",
+   "sci": "Hydrophis cyanocinctus",
+   "authority": "Daudin, 1803",
+   "order": "Squamata",
+   "family": "Elapidae",
+   "group": "snake",
+   "range": "Andaman",
+   "tag": "M",
+   "venom": "venomous",
+   "toxic": "non",
+   "iucn": "LC",
+   "notes": "Common sea snake on Indian coasts. Andaman listing comes from secondary range summaries only; no primary A&N voucher seen. Verify before publishing.",
+   "source": "Wikipedia / animalia.bio 'Hydrophis cyanocinctus' range lists Andaman Islands; seen as search excerpts (secondary only)"
+  },
+  {
    "common": "Yellow-lipped Sea Krait",
    "sci": "Laticauda colubrina",
    "authority": "(Schneider, 1799)",
@@ -1667,5 +1697,10 @@
    "notes": "Central Nicobars; revalidated 2014",
    "source": "Reptile Database / GBIF (2014 revalidation)"
   }
+ ],
+ "remove": [
+  "gekko-gecko",
+  "microhyla-ornata",
+  "polypedates-leucomystax"
  ]
 }

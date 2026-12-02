@@ -554,6 +554,47 @@ body.recording .lbar{top:58px}
 .seg button.on{background:var(--accent);border-color:var(--accent);color:#fff}
 nav.side button.on .i{background:var(--accent)!important}
 @media(min-width:1024px){nav.side button.on{background:var(--accent)!important;color:#fff!important}}
+
+/* ═══════════ v10: simple checklist rows, Merlin-style species pages, red night mode ═══════════ */
+.sr{display:flex;align-items:stretch;border-bottom:1px solid var(--line);background:var(--surface)}
+.sr-tap{flex:1;min-width:0;text-align:left;padding:11px 12px;background:none;border:0;font:inherit;color:var(--ink);display:block}
+.sr-tap b{font-weight:600;font-size:16px}.sr.end .sr-tap b{color:var(--rufous);font-weight:700}
+.sr-tap i{display:block;color:var(--ink-soft);font-size:13px}
+.sr-tap:active{background:var(--accent-soft)}
+.sr-cnt{flex:none;width:58px;margin:8px 10px 8px 0;border-radius:12px;border:1.5px dashed var(--line);background:var(--surface);font-family:var(--display);font-size:22px;font-weight:700;color:var(--ink-soft)}
+.sr-cnt.has{border:0;background:var(--seen);color:#fff}.sr.heard .sr-cnt.has{background:var(--heard)}
+.sr.on{box-shadow:inset 4px 0 0 var(--seen)}.sr.heard{box-shadow:inset 4px 0 0 var(--heard)}
+.sr.flash .sr-cnt{animation:pop .25s ease}
+@keyframes pop{50%{transform:scale(1.18)}}
+.sr .tag{margin-left:6px}
+.numedit{display:flex;gap:10px;align-items:center;justify-content:center;margin-top:16px}
+.numedit button{width:64px;height:64px;border-radius:16px;border:1px solid var(--line);background:var(--surface);font-size:30px;font-weight:600;color:var(--ink)}
+.numedit input{width:120px;height:64px;text-align:center;font-family:var(--display);font-size:36px;font-weight:700;border-radius:16px}
+.chip.small{padding:4px 10px;font-size:13px;min-width:0}
+/* explore list with photos */
+.sp.ph{gap:12px;padding:8px 10px}
+.sp.ph .th{width:58px;height:58px;border-radius:8px;overflow:hidden;flex:none;background:var(--surface-2)}
+.sp.ph .th img{width:100%;height:100%;object-fit:cover;display:block}
+.sp.ph .th .mono-thumb{height:100%;border-radius:0}.sp.ph .th .mono-thumb small{display:none}
+.vline{display:block;color:var(--red);font-size:12px;font-weight:600}.vline .ic{width:12px;height:12px;vertical-align:-1px}
+/* species page */
+.tagpill{display:inline-flex;align-items:center;padding:3px 10px;border-radius:999px;font-size:12.5px;font-weight:700;background:var(--surface-2);color:var(--ink-soft)}
+.tagpill.end{background:#f6e6dd;color:var(--rufous)}
+.note.ok{background:var(--ok-soft)}
+.facts{display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:1px;background:var(--line);border:1px solid var(--line);border-radius:8px;overflow:hidden;margin-top:14px}
+.facts div{background:var(--surface);padding:10px 12px}.facts span{display:block;font-size:12px;color:var(--ink-soft);text-transform:uppercase;letter-spacing:.4px}.facts b{font-weight:600}
+.season{display:grid;grid-template-columns:repeat(12,1fr);gap:4px;align-items:end;height:80px;padding:6px 0}
+.season div{display:flex;flex-direction:column;align-items:center;justify-content:flex-end;height:100%;gap:3px}
+.season i{display:block;width:100%;border-radius:3px;background:var(--line)}.season i.on{background:var(--accent)}
+.season small{font-size:11px;color:var(--ink-soft)}
+.refs .paper{border-bottom:1px solid var(--line)}
+.sp-name{font-family:var(--display)}
+/* red night mode: keeps night vision while herping in the dark */
+:root.nightred{color-scheme:dark;--bg:#000;--paper:#000;--surface:#0b0000;--surface-2:#140000;--ink:#ff4d3d;--ink-soft:#b8322a;--muted:#8a2620;--line:#3a0a06;--line-soft:#2a0604;
+  --accent:#ff3b2f;--accent-ink:#000;--accent-soft:#2a0503;--rufous:#ff7a5c;--heard:#d94a1f;--seen:#ff3b2f;--band:#170200;--primary:#ff3b2f;--primary-fg:#000;--ok:#ff3b2f;--ok-soft:#1c0301;--red:#ff6b5c}
+:root.nightred img,:root.nightred .leaflet-container{filter:grayscale(1) sepia(1) saturate(4) hue-rotate(-40deg) brightness(.6)}
+:root.nightred .sr-cnt.has{color:#000}
+.ses-ic.on{color:var(--accent);background:var(--accent-soft)}
 </style>
 </head>
 <body>
@@ -623,9 +664,9 @@ nav.side button.on .i{background:var(--accent)!important}
 
 <nav class="side" id="tabs" aria-label="Main">
   <div class="side-brand"><span class="logo">H</span><b>HerpWatch</b></div>
-  <button data-v="submit" class="on"><span class="i" data-ic="circle-dot"></span><span class="l">Submit</span></button>
+  <button data-v="explore" class="on"><span class="i" data-ic="search"></span><span class="l">Explore</span></button>
+  <button data-v="submit"><span class="i" data-ic="circle-dot"></span><span class="l">Record</span></button>
   <button data-v="checklists"><span class="i" data-ic="files"></span><span class="l">Checklists</span><span class="nb" id="nb-pend"></span></button>
-  <button data-v="explore"><span class="i" data-ic="search"></span><span class="l">Explore</span></button>
   <button data-v="top"><span class="i" data-ic="trophy"></span><span class="l">Top 100</span></button>
   <button data-v="me"><span class="i" data-ic="circle-user"></span><span class="l">Me</span></button>
 </nav>

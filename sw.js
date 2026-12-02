@@ -1,5 +1,5 @@
 // HerpWatch service worker — offline-first app shell, network-first for data.
-const CACHE = 'hw-shell-v10';
+const CACHE = 'hw-shell-v12';
 const SHELL = ['./', 'index.html', 'app.html', 'app.js', 'admin.html', 'style.css', 'common.js', 'config.js', 'data/seed.js', 'manifest.json', 'assets/icon.svg', 'assets/icons.js', 'install.js', 'assets/hero-herp.svg', 'assets/icon-192.png', 'assets/icon-512.png', 'feedback.html', 'roadkill.html', 'roadkill-manifest.json', 'assets/icon-roadkill-192.png',
   'https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css', 'https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js',
   'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js'];
@@ -13,7 +13,7 @@ self.addEventListener('fetch', (e) => {
     return;
   }
   if (e.request.method !== 'GET' || u.hostname.endsWith('supabase.co') || u.hostname.includes('razorpay')) return;   // API: always network
-  if (u.hostname.includes('tile.openstreetmap.org') || u.hostname.includes('arcgisonline')) {                          // map tiles: cache as you go
+  if (u.hostname.includes('tile.openstreetmap.org') || u.hostname.includes('arcgisonline') || u.pathname.startsWith('/v2/map/') || u.hostname.endsWith('inaturalist-open-data.s3.amazonaws.com') || u.hostname === 'static.inaturalist.org') {   // also species photos and GBIF range tiles                          // map tiles: cache as you go
     e.respondWith(caches.open('hw-tiles').then(async (c) => (await c.match(e.request)) || fetch(e.request).then((r) => { c.put(e.request, r.clone()); return r; })));
     return;
   }

@@ -20,16 +20,17 @@ A field recording and species documentation platform for the **reptiles and amph
 
 ## Field app
 
-Five sections, in a clean neutral design (Inter, white cards, orange accent): a top bar on desktop and a bottom bar on phones (no sidebar). **Home · Record · Explore · My records · Settings.**
+An eBird-style recorder for the **herpetofauna of the Andaman & Nicobar Islands**, styled like a printed tour checklist (Barlow fonts, family bands, running numbers, endemics in rust-red). Five sections, with a top bar on desktop and a bottom bar on phones (no sidebar): **Submit · Checklists · Explore · Top 100 · Me**.
 
-- **Home.** *Start a herping session* (or the running session with its timer), *Add a single observation*, **Download your state’s checklist** for offline use (the state with all its district and island lists, species pages, photos and calls), three key numbers (species, observations, sessions), an activity chart for the last 12 months and your recent records.
-- **Record (herping session).** **Start is one tap**: the session begins at once with time and GPS (position refined in the background). While recording: timer, distance, place and live GPS accuracy; a **Likely species** list (records within 10 km, or the downloaded state/island list offline) where each tap on **+** adds one animal instantly; a search box for any species or an unidentified animal; filters, notes and **Stop**. Stop asks “Are you done herping?”, then the submission page asks for the **survey type** (*Day, Night, Road, Transect, Habitat, Opportunistic, Creek & mangrove, Stream & wetland*), observers, minutes, distance, complete list yes/no, weather and comments, and shows the species list; go back to recording or **Submit**. The session survives app restarts and flat batteries.
-- **Observation form.** Only the essentials: species (search, or type what you think it is), how many, photos, notes and the GPS position with its accuracy. Everything else (confidence, evidence, life stage, sex, condition, wild/captive, habitat, microhabitat, behaviour, activity, weather, temperature, time, manual position, privacy) is under **More details**.
-- **Observations.** Each keeps its own timestamp and GPS point. Fields: species (with family, genus and order shown) or free text for unidentified animals, ID confidence, evidence (direct sighting, shed skin, eggs, tracks, call, remains, photo only), count, life stage (egg, hatchling, tadpole, juvenile, subadult, adult, unknown), sex, condition (alive, road-kill, other mortality), wild or captive, habitat, microhabitat, behaviour, activity, weather, temperature, notes, several photos (with view labels and metadata) and privacy (public, restricted, private). Animals never need to be handled; the form says so.
-- **Species pages** (from Explore, Checklist or My records): full-width photo gallery with credits, name, description, a play button for calls, videos (uploaded or YouTube), safety notes, a **distribution map** (checklist regions plus public records), habitat and conservation, and **research papers** with DOI links.
-- **Explore.** Pick a state, UT, district or island at the top. *Checklist*: that region’s species with your progress (“12 of 85 seen”), search, group chips, a filter sheet (order, family, venomous, threatened, endemic), a *Help me identify* button, and a tick on every species you have recorded there (only your own observations tick a species). *Map*: public observations with species and family filters and your routes. *Nearby*: what has been seen recently, your life/year/month targets, and *Top herpers*.
-- **My records.** Observations with verification status, reviewer notes, the review history and your original identification if a reviewer changed it; reply to reviewers; edit; delete unless verified. Sessions split into *On this phone* and *Uploaded*, each with a species tile, route map and GPX download. Life list with first and last dates and species by year. Export as **CSV, Excel or PDF**.
-- **Settings.** Account, sync status, species packs, apply to become a reviewer, preferences (default privacy, species names as common/scientific/both, km or miles, theme), feedback, share, check for updates.
+- **Submit.** Pack, date and start time (− / +), then **Start checklist**. The checklist is the pack's species list grouped by family: number · **common name** · *scientific name* · tag, with **− count +**, **X** (present, not counted), **H** (heard only) and **✎** (photos, notes and more details) on every row. Search, filters (*All species / On this checklist / Endemics*), a live timer, distance, GPS accuracy and place; species not on the list can be added. **Stop** asks “Are you done herping?”, then the submission page asks for the protocol, observers, minutes, distance, complete list yes/no, weather and comments.
+- **Checklists.** *Not submitted* (on this phone) and *Submitted*, each with its species count; single observations; export to CSV, Excel or PDF.
+- **Explore.** Choose a pack and see its checklist with your progress, the map of public records, and *Nearby* (what was seen recently and your targets). Species pages have photos, calls, videos, a distribution map and research papers.
+- **Top 100.** Recorders ranked by distinct species (all time, this year, this month; by pack and group), like iNaturalist and eBird’s Top 100.
+- **Me.** Species and checklists in the current pack, *your species by year* and *for this month*, life list, and settings: **Packs**, species name display, distance units, default privacy, appearance, account.
+
+### Packs
+
+A **pack** is the checklist of a country, state, district, island or any area. Add one from the dashboard (Regions → add the area; Checklists → add species with status and tag) and it appears in the app under **Me → Packs**, where it can be downloaded for offline use. The default pack is the **Andaman & Nicobar Islands** herpetofauna: 110 species from the literature (see `data/packs/README.md` for sources and known gaps), with sub-packs for the Andaman and Nicobar districts. Tags: E endemic to A&N · A Andaman endemic · N Nicobar endemic · I introduced · M marine · ? doubtful.
 
 ### Verification
 
@@ -136,7 +137,7 @@ supabase/functions/razorpay-webhook       verifies the payment, writes entitleme
 
 ## Run the tests locally
 
-The end-to-end tests use a local Postgres and `tests/local-supabase/server.mjs`, a small stand-in for Supabase Auth, the REST API and Storage. They are not needed to run the app.
+The tests use a local PostgreSQL 16: load `tests/local-supabase/supabase-stub.sql` (a minimal stand-in for Supabase's `auth`/`storage` schemas and roles), then `supabase/setup.sql`, then run `supabase/tests/selftest.sql`. For browser tests, `tests/local-supabase/server.mjs` stands in for Supabase Auth, the REST API and Storage. None of this is needed to run the app.
 
 ## Go live (Supabase project `xjsigggtlxsscivwgzzl`)
 

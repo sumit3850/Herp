@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>HerpWatch Field App</title>
+<title>HerpWatch</title>
 <meta name="description" content="Record herping sessions, observations, GPS tracks and photos of reptiles and amphibians. Works offline.">
 <meta name="theme-color" content="#1f5b3c">
 <link rel="manifest" href="manifest.json">
@@ -11,7 +11,7 @@
 <link rel="apple-touch-icon" href="assets/apple-touch-icon.png">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Barlow:ital,wght@0,400;0,500;0,600;0,700;1,400&family=Barlow+Semi+Condensed:wght@500;600;700&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css">
 <link rel="stylesheet" href="style.css">
 <style>
@@ -446,11 +446,120 @@ button,a,.chip,.btn,label.add,select{touch-action:manipulation;-webkit-tap-highl
 .typechips button .ic{width:17px;height:17px;color:var(--ink-soft)}
 .typechips button.on{background:var(--primary);color:var(--primary-fg);border-color:var(--primary)}.typechips button.on .ic{color:var(--accent)}
 @media(max-width:380px){.kpis{grid-template-columns:1fr 1fr}}
+
+[hidden]{display:none!important}
+/* ═══════════ v9: Island Explorer checklist look (Barlow, blue accent, family bands) ═══════════ */
+:root{--bg:#f4f7fa;--ink:#14212b;--ink-soft:#5b6b78;--muted:#8796a2;--paper:#f4f7fa;--surface:#fff;--surface-2:#eef3f7;--line:#d5dee6;--line-soft:#e3e9ef;
+  --accent:#0b77d4;--accent-ink:#fff;--accent-soft:#e4f0fb;--rufous:#9c3b14;--heard:#b26a00;--seen:#1b7a4b;--band:#e7eef4;
+  --forest:#0b77d4;--forest-2:#0b77d4;--forest-soft:#e4f0fb;--primary:#0b77d4;--primary-fg:#fff;--ok:#1b7a4b;--ok-soft:#e3f3ea;
+  --font:"Barlow",Arial,Helvetica,sans-serif;--display:"Barlow Semi Condensed","Arial Narrow",Arial,sans-serif;--mono:"Barlow Semi Condensed",Arial,sans-serif;--r:8px}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#0f161c;--paper:#0f161c;--surface:#18222b;--surface-2:#1f2c37;--ink:#e6edf2;--ink-soft:#9fb0bd;--muted:#7d8e9b;--line:#2c3a46;--line-soft:#24313c;
+  --accent:#4aa3ee;--accent-ink:#06121c;--accent-soft:#16304a;--rufous:#e08a62;--heard:#f0b34d;--seen:#5fce96;--band:#1f2c37;--forest:#4aa3ee;--forest-2:#4aa3ee;--forest-soft:#16304a;--primary:#4aa3ee;--primary-fg:#06121c;--ok:#5fce96;--ok-soft:#173226}}
+:root[data-theme="dark"]{--bg:#0f161c;--paper:#0f161c;--surface:#18222b;--surface-2:#1f2c37;--ink:#e6edf2;--ink-soft:#9fb0bd;--muted:#7d8e9b;--line:#2c3a46;--line-soft:#24313c;
+  --accent:#4aa3ee;--accent-ink:#06121c;--accent-soft:#16304a;--rufous:#e08a62;--heard:#f0b34d;--seen:#5fce96;--band:#1f2c37;--forest:#4aa3ee;--forest-2:#4aa3ee;--forest-soft:#16304a;--primary:#4aa3ee;--primary-fg:#06121c;--ok:#5fce96;--ok-soft:#173226}
+body{font-family:var(--font);font-size:15px;line-height:1.35;background:var(--bg);letter-spacing:0}
+h1,h2,h3{font-family:var(--display)}
+h2{font-size:17px;text-transform:uppercase;letter-spacing:.8px;margin:22px 0 8px;color:var(--ink-soft);font-weight:700}
+h1.page{font-family:var(--display);font-size:28px;font-weight:700;margin:4px 0 2px;letter-spacing:.2px}
+header.bar{border-bottom:3px solid var(--accent);background:var(--surface);backdrop-filter:none;flex-wrap:nowrap;padding-top:calc(10px + env(safe-area-inset-top));padding-bottom:10px}
+header.bar .grow{min-width:0}header.bar .sync{margin-left:auto;white-space:nowrap}
+@media(max-width:1023px){header.bar #ptitle{display:none}}
+header.bar h1{font-family:var(--display);font-size:20px;color:var(--ink-soft);font-weight:600}
+.hlogo{display:flex;align-items:center;gap:8px;font-family:var(--display);font-weight:700;font-size:19px}.hlogo img{border-radius:6px}
+.btn{border:1px solid var(--line);background:var(--surface);border-radius:6px;padding:8px 14px;font-weight:600;min-height:40px;font-family:var(--font)}
+.btn.primary,.btn-primary{background:var(--accent);border-color:var(--accent);color:var(--accent-ink)}
+.btn.danger{color:var(--rufous)}
+.chip{border:1px solid var(--line);background:var(--surface);border-radius:999px;padding:6px 12px;font-weight:600;min-width:40px}
+.chip[aria-pressed=true],.chip.on{background:var(--accent);border-color:var(--accent);color:var(--accent-ink)}
+.chips{display:flex;flex-wrap:wrap;gap:6px;align-items:center;overflow:visible}
+.empty{color:var(--ink-soft);padding:14px;background:var(--surface);border:1px dashed var(--line);border-radius:8px;text-align:left}
+.scroll{border:1px solid var(--line);border-radius:8px;background:var(--surface);overflow:hidden}.scroll.pad{padding:8px}
+.row2{display:flex;flex-wrap:wrap;gap:8px;align-items:center}.row2 input{flex:1 1 180px}
+.legend{font-size:13px;color:var(--ink-soft);display:flex;flex-wrap:wrap;gap:4px 16px;margin-top:10px}
+/* the checklist rows */
+.lbar{position:sticky;top:0;z-index:5;background:var(--bg);padding:10px 0 8px;display:flex;flex-direction:column;gap:8px;border-bottom:1px solid var(--line)}
+body.recording .lbar{top:58px}
+.lbar .sum{font-weight:700;font-variant-numeric:tabular-nums;white-space:nowrap}
+.packname{margin-left:auto;font-size:12px;color:var(--ink-soft);font-weight:600}
+.fam{font-family:var(--display);font-weight:700;font-size:14px;letter-spacing:.5px;background:var(--band);padding:6px 10px;margin-top:10px;border-radius:6px;display:flex;justify-content:space-between;gap:10px}
+.fam small{font-weight:500;color:var(--ink-soft)}
+.scroll .fam{margin-top:0;border-radius:0}
+.sp{display:flex;align-items:center;gap:10px;padding:8px 10px;border-bottom:1px solid var(--line);background:var(--surface);width:100%;text-align:left;flex-wrap:wrap;font:inherit;color:var(--ink)}
+.sp .n{width:30px;color:var(--ink-soft);font-size:12px;font-variant-numeric:tabular-nums;flex:none}
+.sp .nm{flex:1 1 auto;min-width:0;text-align:left;background:none;border:0;padding:0;font:inherit;color:inherit}
+.sp .nm b{font-weight:600}.sp.end .nm b{color:var(--rufous);font-weight:700}
+.sp .nm i{display:block;color:var(--ink-soft);font-size:13px}
+.tag{display:inline-block;font-size:11px;font-weight:700;border:1px solid currentColor;border-radius:4px;padding:0 4px;margin-left:6px;color:var(--ink-soft);vertical-align:1px;line-height:1.4}.sp.end .tag{color:var(--rufous)}
+.vtag{color:var(--red);margin-left:4px}.vtag .ic{width:13px;height:13px;vertical-align:-2px}
+.sp.locked{border:0;border-bottom:1px solid var(--line);border-radius:0;padding:8px 10px;margin:0;background:var(--surface)}
+.sp .lk{margin-left:6px;color:var(--ink-soft)}.sp .lk .ic{width:13px;height:13px;vertical-align:-2px}.sp.locked .nm b,.sp.locked .nm i{opacity:.55}
+.sp .days{font-size:12px;color:var(--seen);font-weight:600;white-space:nowrap;flex:none;font-variant-numeric:tabular-nums}
+.sp.on{box-shadow:inset 4px 0 0 var(--seen)}.sp.on.heard{box-shadow:inset 4px 0 0 var(--heard)}
+.ctl{display:flex;gap:4px;align-items:center;flex:none;margin-left:auto}
+.ctl button{width:38px;height:38px;border:1px solid var(--line);border-radius:8px;background:var(--surface);font-weight:700;font-size:17px;padding:0;display:grid;place-items:center;color:var(--ink)}
+.ctl button .ic{width:16px;height:16px}
+.ctl button.p{border-color:var(--accent);color:var(--accent)}
+.ctl input.cnt{width:50px;height:38px;text-align:center;font-weight:700;font-variant-numeric:tabular-nums;padding:4px;border-radius:8px;font-size:16px;min-height:0}
+.sp.on input.cnt{border-color:var(--seen);color:var(--seen)}
+.ctl button[aria-pressed=true].x{background:var(--seen);border-color:var(--seen);color:#fff}
+.ctl button[aria-pressed=true].h{background:var(--heard);border-color:var(--heard);color:#fff}
+.ctl button[aria-pressed=true].nt{border-color:var(--accent);color:var(--accent)}
+.ctl button:active{transform:scale(.94)}
+.sp .cntv{font-family:var(--display);font-size:18px;margin-left:auto}.hd{color:var(--heard);font-weight:700}
+@media(max-width:520px){.ctl .x,.ctl .h{width:34px}.ctl input.cnt{width:44px}.sp{gap:6px}.sp:has(.ctl) .nm{flex-basis:calc(100% - 40px)}.ctl{margin-left:36px}}
+.add{display:flex;flex-wrap:wrap;gap:8px;margin-top:6px}.add input{flex:1 1 180px}
+/* submit (start) */
+.submit{display:flex;flex-direction:column;align-items:stretch;gap:0;background:var(--surface);border:1px solid var(--line);border-radius:8px;overflow:hidden}
+.packchip{display:flex;align-items:center;gap:10px;width:100%;padding:12px 14px;background:var(--surface);border:1px solid var(--line);border-radius:8px;text-align:left;font:inherit;color:var(--ink)}
+.submit .packchip{border:0;border-bottom:1px solid var(--line);border-radius:0}
+.packchip small{display:block;font-size:12px;color:var(--ink-soft)}.packchip b{font-family:var(--display);font-size:17px}.packchip .ic{color:var(--accent)}
+#v-explore .packchip{margin-bottom:10px}
+.sblock{padding:18px 14px;text-align:center;border-bottom:1px solid var(--line)}
+.sblock .lab{display:block;color:var(--ink-soft);font-size:14px}
+.sblock .big{display:block;font-family:var(--display);font-weight:600;font-size:46px;letter-spacing:-.5px;line-height:1.15;font-variant-numeric:tabular-nums}
+.pm{display:flex;gap:14px;justify-content:center;margin-top:8px}
+.round{width:52px;height:52px;border-radius:50%;border:1px solid var(--line);background:var(--surface);font-size:24px;color:var(--ink-soft)}.round.plain{border-color:transparent}
+.bigstart{margin:16px 14px 6px;min-height:56px;font-size:19px;font-family:var(--display);letter-spacing:.3px;border-radius:8px}
+.submit .linkbtn{margin:4px auto 14px;color:var(--accent);text-decoration:none;font-weight:600}
+/* checklists list */
+.ckrow{display:flex;align-items:center;gap:14px;width:100%;padding:12px 2px;border-bottom:1px solid var(--line);background:none;text-align:left;font:inherit;color:var(--ink)}
+.ckrow .t{font-family:var(--display);font-weight:700;font-size:19px}.ckrow .s{color:var(--ink-soft);font-size:14px}.ckrow .s.warn{color:var(--heard);font-weight:600}
+.sptile{width:64px;height:64px;border-radius:8px;background:var(--accent);color:#fff;display:flex;flex-direction:column;align-items:center;justify-content:center;flex:none}
+.sptile b{font-family:var(--display);font-size:24px;line-height:1}.sptile small{font-size:11px}
+.sptile.local,.sptile.live{background:#b0600d}
+.pillseg{display:grid;grid-auto-flow:column;grid-auto-columns:1fr;border:1px solid var(--line);border-radius:999px;overflow:hidden;background:var(--surface)}
+.pillseg button{padding:11px 6px;font-weight:600;font-size:14.5px;color:var(--ink);background:none;border:0}.pillseg button.on{background:#43708f;color:#fff}
+/* recording top bar */
+.ses-top{background:var(--surface);border-bottom:1px solid var(--line)}
+.ses-top>b{font-family:var(--display);font-size:20px;font-weight:600}
+.ses-loc{color:var(--heard)}
+.ses-bar{background:var(--surface-2)}
+.ses-stop{min-width:150px;min-height:52px;font-size:18px;font-family:var(--display)}
+.typechips button.on{background:var(--accent);border-color:var(--accent);color:#fff}.typechips button.on .ic{color:#fff}
+.rv-date{font-family:var(--display)}
+/* explore, me, top */
+.kpis{display:flex;flex-wrap:wrap;gap:8px 26px;margin:6px 0 10px;grid-template-columns:none}.kpis div{display:flex;flex-direction:column}
+.kpis b{font-family:var(--display);font-size:26px;line-height:1.1;font-variant-numeric:tabular-nums}.kpis span{font-size:12px;color:var(--ink-soft);text-transform:uppercase;letter-spacing:.4px}
+.seg3{background:var(--surface);border-radius:999px}.seg3 button{border-radius:999px}.seg3 button.on{background:#43708f;color:#fff}
+.lockpanel{display:flex;gap:10px;align-items:center;background:var(--accent-soft);border-radius:8px;padding:10px 12px;margin:8px 0;font-size:14px}.lockpanel>.ic{color:var(--accent)}
+.packrow{display:flex;align-items:center;gap:8px;width:100%;padding:12px;border-bottom:1px solid var(--line);background:var(--surface);text-align:left;font:inherit;color:var(--ink)}.packrow.on{box-shadow:inset 4px 0 0 var(--accent)}
+.mehead{display:flex;align-items:center;justify-content:space-between}
+.statcard{display:flex;align-items:center;gap:14px;background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:16px 18px;margin-top:8px}
+.statcard .ic{width:34px;height:34px;color:var(--seen)}.statcard b{font-family:var(--display);font-size:28px}.statcard .sep{width:1px;height:30px;background:var(--line)}
+.yearbars .yb.cur{background:#fff6c7}.yearbars .track i{background:#4a8bbd}.yearbars .track i.full{background:var(--surface-2)}.yearbars .n,.yearbars .t{color:var(--seen);font-family:var(--display);font-size:17px}
+:root[data-theme="dark"] .yearbars .yb.cur{background:#3a3315}
+.setlist .setrow{display:flex;align-items:center;gap:12px;width:100%;padding:14px;border-bottom:1px solid var(--line);background:none;text-align:left;font:inherit;color:var(--ink);text-decoration:none}
+.setlist .setrow:last-child{border-bottom:0}.setrow.col{flex-direction:column;align-items:flex-start;gap:8px}.setrow b{font-family:var(--display);font-size:16.5px}
+.setrow .av{width:44px;height:44px;border-radius:50%;background:#4a8bbd;color:#fff;display:grid;place-items:center;font-weight:700;font-size:18px}
+.seg button.on{background:var(--accent);border-color:var(--accent);color:#fff}
+nav.side button.on .i{background:var(--accent)!important}
+@media(min-width:1024px){nav.side button.on{background:var(--accent)!important;color:#fff!important}}
 </style>
 </head>
 <body>
 <header class="bar">
-  <div class="grow"><h1 id="ptitle">Overview</h1><p id="psub"></p></div>
+  <span class="hlogo"><img src="assets/icon.svg" alt="" width="28" height="28"><b id="brand">HerpWatch</b></span>
+  <div class="grow"><h1 id="ptitle">Submit</h1></div>
   <span class="sync" id="sync"><span class="dot" id="syncdot"></span><span id="synctxt">online</span></span>
   <button class="iconbtn" data-install title="Install app" aria-label="Install app"></button>
 </header>
@@ -500,34 +609,25 @@ button,a,.chip,.btn,label.add,select{touch-action:manipulation;-webkit-tap-highl
     </div>
   </section>
 
-  <!-- HOME -->
-  <section class="view" id="v-home"><div id="home"></div></section>
-  <!-- RECORD -->
-  <section class="view" id="v-record"><div id="rec"></div></section>
-  <!-- EXPLORE: state checklist · map · nearby -->
+  <section class="view" id="v-submit"><div id="sub"></div></section>
+  <section class="view" id="v-checklists"><div id="cks"></div></section>
   <section class="view" id="v-explore">
-    <div class="statebar"><span data-ic="map-pin"></span><select id="region" aria-label="State or region"></select></div>
-    <div class="seg3" id="ex-tabs"><button data-x="species" class="on">Checklist</button><button data-x="map">Map</button><button data-x="nearby">Nearby</button></div>
-    <div id="ex-species"></div>
-    <div id="ex-map" class="hidden"></div>
-    <div id="ex-nearby" class="hidden"></div>
+    <button class="packchip" id="ex-pack"></button>
+    <div class="seg3" id="ex-tabs"><button data-x="list" class="on">Checklist</button><button data-x="map">Map</button><button data-x="nearby">Nearby</button></div>
+    <div id="ex-list"></div><div id="ex-map" class="hidden"></div><div id="ex-nearby" class="hidden"></div>
   </section>
-  <!-- SPECIES PAGE -->
+  <section class="view" id="v-top"><div id="top"></div></section>
+  <section class="view" id="v-me"><div id="me"></div></section>
   <section class="view" id="v-species"><div id="spp"></div></section>
-  <!-- MY OBSERVATIONS -->
-  <section class="view" id="v-obs"><div id="obs"></div></section>
-  <!-- PROFILE -->
-  <section class="view" id="v-profile"><div id="prof"></div></section>
 </main>
 
 <nav class="side" id="tabs" aria-label="Main">
-  <div class="side-brand"><span class="logo">H</span><b id="brand">HerpWatch</b></div>
-  <button data-v="home" class="on"><span class="i" data-ic="layout-dashboard"></span><span class="l">Home</span></button>
-  <button data-v="record"><span class="i" data-ic="clipboard-list"></span><span class="l">Record</span></button>
-  <button data-v="explore"><span class="i" data-ic="compass"></span><span class="l">Explore</span></button>
-  <button data-v="obs"><span class="i" data-ic="binoculars"></span><span class="l">My records</span><span class="nb" id="nb-pend"></span></button>
-  <button data-v="profile"><span class="i" data-ic="settings"></span><span class="l">Settings</span></button>
-  <div class="side-user" id="side-user"></div>
+  <div class="side-brand"><span class="logo">H</span><b>HerpWatch</b></div>
+  <button data-v="submit" class="on"><span class="i" data-ic="circle-dot"></span><span class="l">Submit</span></button>
+  <button data-v="checklists"><span class="i" data-ic="files"></span><span class="l">Checklists</span><span class="nb" id="nb-pend"></span></button>
+  <button data-v="explore"><span class="i" data-ic="search"></span><span class="l">Explore</span></button>
+  <button data-v="top"><span class="i" data-ic="trophy"></span><span class="l">Top 100</span></button>
+  <button data-v="me"><span class="i" data-ic="circle-user"></span><span class="l">Me</span></button>
 </nav>
 
 <div class="scrim" id="scrim"></div>

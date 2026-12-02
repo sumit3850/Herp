@@ -52,7 +52,7 @@ export interface Stats {
 export interface AuditEntry { id: number; at: string; actor: string | null; actor_name: string; tbl: string; action: string; row_key: string; old_row: Record<string, unknown> | null; new_row: Record<string, unknown> | null }
 export interface FeedbackEntry { id: string; created_at: string; user_id: string | null; name: string; email: string; r_guide: number | null; r_identify: number | null; r_recording: number | null; r_overall: number; species_id: string | null; correction: string; comment: string; page: string; status: "new" | "read" | "done" }
 export interface AccessRequest { id: string; user_id: string; requested_role: "reviewer" | "admin"; note: string; status: "pending" | "approved" | "declined"; created_at: string; decided_at?: string | null }
-export interface ChecklistEntry { species_id: string; status: ChecklistStatus }
+export interface ChecklistEntry { species_id: string; status: ChecklistStatus; tag?: string; sort?: number | null }
 
 export interface HWApi {
   session(): Promise<Profile | null>;
@@ -85,7 +85,7 @@ export interface HWApi {
     upsertSpecies(s: Species): Promise<Species>;
     deleteSpecies(id: string): Promise<void>;
     checklistEntries(region: string): Promise<ChecklistEntry[]>;
-    setChecklistEntry(region: string, speciesId: string, status: ChecklistStatus | null): Promise<void>;
+    setChecklistEntry(region: string, speciesId: string, status: ChecklistStatus | null, tag?: string): Promise<void>;
     copyChecklist(from: string, to: string): Promise<number>;
     upsertPrice(p: Partial<Price>): Promise<void>;
     deletePrice(id: string): Promise<void>;

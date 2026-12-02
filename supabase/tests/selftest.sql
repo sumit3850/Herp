@@ -412,6 +412,13 @@ begin
     perform set_config('request.jwt.claim.sub', DU::text, true);
     set local role authenticated;
     select (public.ensure_profile()).id = DU into b;
+    begin
+      select count(*) into n from public.list_packs();
+      select code into v from public.list_packs() limit 1;
+      r := r || jsonb_build_object('a','10 platform','t','packs: regions with a published checklist are listed, A&N first','ok', n > 0 and v = 'IN-AN','d', n || ' packs, first ' || coalesce(v, '-'));
+      select count(*) into n from public.pack_entries('IN-AN') e where e.n is not null;
+      r := r || jsonb_build_object('a','10 platform','t','packs: a pack comes back numbered in checklist order','ok', n > 0,'d', n || ' entries');
+    exception when others then r := r || jsonb_build_object('a','10 platform','t','packs','ok', false,'d', sqlerrm); end;
     r := r || jsonb_build_object('a','10 platform','t','missing profile is repaired on sign-in','ok', coalesce(b, false),'d', '');
     reset role;
     if exists (select 1 from pg_publication where pubname = 'supabase_realtime') then

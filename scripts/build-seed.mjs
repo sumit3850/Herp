@@ -30,6 +30,39 @@ for (const s of SPECIES) {
     out.push(`insert into _seed_checklist values (${q(r)},${q(s.id)},${q(s.endemic && r !== 'IN' ? 'endemic' : 'native')});`);
 }
 out.push('insert into public.checklist (region_code,species_id,status) select s.* from _seed_checklist s where not exists (select 1 from public.checklist c where c.region_code = s.region_code) on conflict do nothing;');
+// ── Packs: researched regional checklists (data/packs/*.json), in checklist order with tags ──
+import_packs: {
+  const { readdirSync, existsSync } = await import('node:fs');
+  const dir = new URL('../data/packs/', import.meta.url);
+  if (!existsSync(dir)) break import_packs;
+  const PACK_OF = { snake: 'snakes', frog: 'frogs', toad: 'frogs', caecilian: 'frogs', turtle: 'turtles', tortoise: 'turtles', crocodilian: 'turtles' };
+  const STATUS_OF = { E: 'endemic', A: 'endemic', N: 'endemic', I: 'introduced', '?': 'uncertain' };
+  const slug = (sci) => sci.toLowerCase().replace(/[^a-z]+/g, '-').replace(/^-|-$/g, '');
+  for (const f of readdirSync(dir).filter((x) => x.endsWith('.json'))) {
+    const P = JSON.parse(readFileSync(new URL(f, dir), 'utf8'));
+    out.push(`-- pack ${P.code}: ${P.species.length} species`);
+    out.push(`update public.regions set pack_note = ${q(P.note || '')} where code = ${q(P.code)};`);
+    const ids = [];
+    P.species.forEach((s, i) => {
+      const id = slug(s.sci); ids.push(id);
+      const endemic = ['E', 'A', 'N'].includes(s.tag);
+      out.push(`insert into public.species (id,pack_id,common_name,scientific_name,family,venom,toxic,iucn,endemic,sensitive,distribution,genus,order_name,taxon_group,authority,refs) values (` +
+        [id, PACK_OF[s.group] || 'lizards', s.common, s.sci, s.family, s.venom || 'non', s.toxic || 'non', s.iucn || 'NE', endemic, false,
+          [s.range, s.notes].filter(Boolean).join('. '), s.sci.split(' ')[0], s.order, s.group, s.authority || '', s.source || ''].map(q).join(',') +
+        `) on conflict (id) do update set family = coalesce(nullif(species.family,''), excluded.family), genus = coalesce(nullif(species.genus,''), excluded.genus), order_name = coalesce(nullif(species.order_name,''), excluded.order_name), taxon_group = coalesce(nullif(species.taxon_group,''), excluded.taxon_group), authority = coalesce(nullif(species.authority,''), excluded.authority), refs = coalesce(nullif(species.refs,''), excluded.refs), distribution = coalesce(nullif(species.distribution,''), excluded.distribution);`);
+      // the pack itself: new entries are added, tags and order fill in only where an admin hasn't set them
+      out.push(`insert into public.checklist (region_code,species_id,status,tag,sort) values (${q(P.code)},${q(id)},${q(STATUS_OF[s.tag] || 'native')},${q(s.tag || '')},${i + 1}) on conflict (region_code,species_id) do update set tag = case when checklist.tag = '' then excluded.tag else checklist.tag end, sort = coalesce(checklist.sort, excluded.sort);`);
+    });
+    // starter entries that the research does not support (never edited: no tag, no order) leave the pack
+    out.push(`delete from public.checklist where region_code = ${q(P.code)} and tag = '' and sort is null and species_id not in (${ids.map(q).join(',')});`);
+    // sub-region packs (e.g. Andaman / Nicobar districts) are seeded once, while still empty
+    for (const [code, ranges] of Object.entries(P.subpacks || {})) {
+      out.push(`create temp table if not exists _sub (region_code text, species_id text, status text, tag text, sort int) on commit drop; delete from _sub;`);
+      P.species.forEach((s, i) => { if (ranges.includes(s.range) && s.tag !== '?') out.push(`insert into _sub values (${q(code)},${q(slug(s.sci))},${q(STATUS_OF[s.tag] || 'native')},${q(s.tag || '')},${i + 1});`); });
+      out.push(`insert into public.checklist (region_code,species_id,status,tag,sort) select * from _sub where exists (select 1 from public.regions where code = ${q(code)}) and not exists (select 1 from public.checklist c where c.region_code = ${q(code)}) on conflict do nothing;`);
+    }
+  }
+}
 out.push('commit;');
 writeFileSync(new URL('../supabase/seed.sql', import.meta.url), out.join('\n') + '\n');
 // one file to paste into the Supabase SQL Editor: schema + catalogue

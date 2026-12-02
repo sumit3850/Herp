@@ -155,6 +155,10 @@ export function ChecklistsPage({ initialRegion, go }: { initialRegion?: string; 
                         <NativeSelect value={e.status} disabled={!canAdd} onChange={(ev) => setStatus(s.id, ev.target.value as ChecklistStatus)} className="w-36" aria-label={`Status of ${s.common}`}>
                           {CHECKLIST_STATUSES.map((st) => <option key={st} value={st}>{st}</option>)}
                         </NativeSelect>
+                        <NativeSelect value={e.tag || ""} disabled={!canAdd} className="mt-1 w-36" aria-label={`Pack tag of ${s.common}`} title="Tag shown on the pack checklist"
+                          onChange={(ev) => act(async () => { await hw.api.admin.setChecklistEntry(region, s.id, e.status, ev.target.value); await load(); }, "Tag saved")}>
+                          {[["", "no tag"], ["E", "E · A&N endemic"], ["A", "A · Andaman endemic"], ["N", "N · Nicobar endemic"], ["I", "I · introduced"], ["M", "M · marine"], ["?", "? · doubtful"]].map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+                        </NativeSelect>
                       </TableCell>
                       <TableCell className="whitespace-nowrap text-right text-sm">
                         {recHere[s.id] ? <><span className="font-mono">{recHere[s.id].n}</span><span className="block text-xs text-muted-foreground">last {fmtDate(recHere[s.id].last)}</span></> : <span className="text-xs text-muted-foreground">not yet</span>}

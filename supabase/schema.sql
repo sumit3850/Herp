@@ -1223,3 +1223,42 @@ begin
     execute format('create policy "admin delete" on public.%I for delete using (public.is_admin())', t);
   end loop;
 end $$;
+
+-- ═════════════════════════════════════════════════════════════════════════
+-- v8: Packs. A pack is a region's checklist (country, state, district, island or any area),
+--     published from the dashboard. Each entry has a status tag and a running order, so the app
+--     shows it like a printed checklist: number · common name · scientific name · tag.
+--       tag: E endemic to the Andaman & Nicobar Islands · A Andaman endemic · N Nicobar endemic
+--            I introduced · M marine · ? doubtful · '' native
+-- ═════════════════════════════════════════════════════════════════════════
+alter table public.checklist add column if not exists tag  text not null default '';
+alter table public.checklist add column if not exists sort int;
+do $$ begin
+  if not exists (select 1 from pg_constraint where conname = 'checklist_tag_ok') then
+    alter table public.checklist add constraint checklist_tag_ok check (tag in ('', 'E', 'A', 'N', 'I', 'M', '?'));
+  end if;
+end $$;
+alter table public.regions add column if not exists pack_note text not null default '';   -- e.g. "Names follow the Reptile Database, 2026"
+
+-- packs on the server: every region with a published checklist
+create or replace function public.list_packs()
+returns table(code text, name text, kind text, parent text, species int, updated_at timestamptz, note text)
+language sql security definer stable set search_path = public as $$
+  select r.code, r.name, r.kind, r.parent, count(c.species_id)::int, max(c.updated_at), r.pack_note
+  from public.regions r join public.checklist c on c.region_code = r.code
+  group by r.code, r.name, r.kind, r.parent, r.pack_note, r.sort
+  order by (r.code <> 'IN-AN'), r.sort nulls last, r.name;
+$$;
+grant execute on function public.list_packs() to anon, authenticated;
+
+-- one pack, in checklist order (names, tags; full species pages still follow the pack/preview rules)
+create or replace function public.pack_entries(p_region text)
+returns table(n int, species_id text, common_name text, scientific_name text, family text, order_name text, taxon_group text, tag text, status text)
+language sql security definer stable set search_path = public as $$
+  select (row_number() over (order by coalesce(c.sort, 100000), s.order_name, s.family, s.scientific_name))::int,
+         s.id, s.common_name, s.scientific_name, s.family, s.order_name, s.taxon_group, c.tag, c.status
+  from public.checklist c join public.species s on s.id = c.species_id
+  where c.region_code = p_region
+  order by 1;
+$$;
+grant execute on function public.pack_entries(text) to anon, authenticated;

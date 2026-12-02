@@ -398,6 +398,27 @@
     async submitFeedback(f) { need(); const { data: { session } } = await sb.auth.getSession(); ok(await sb.from('feedback').insert({ ...f, user_id: session?.user?.id || null })); },
 
     // ── public (website / Explore) ──
+    /** packs on the server (regions with a published checklist); older databases: derived from the checklist table */
+    async listPacks() {
+      need();
+      const { data, error } = await sb.rpc('list_packs');
+      if (!error) return data;
+      const [regs, rows] = await Promise.all([api.regions(), sb.from('checklist').select('region_code').then(ok)]);
+      const n = {}; for (const r of rows) n[r.region_code] = (n[r.region_code] || 0) + 1;
+      return regs.filter((r) => n[r.code]).map((r) => ({ code: r.code, name: r.name, kind: r.kind, parent: r.parent, species: n[r.code], updated_at: null, note: '' }))
+        .sort((a, b) => (a.code !== 'IN-AN') - (b.code !== 'IN-AN') || a.name.localeCompare(b.name));
+    },
+    /** one pack in checklist order: n · species · names · family · tag */
+    async packEntries(code) {
+      need();
+      const { data, error } = await sb.rpc('pack_entries', { p_region: code });
+      if (!error) return data.map((r) => ({ n: r.n, id: r.species_id, common: r.common_name, sci: r.scientific_name, family: r.family, order: r.order_name, group: r.taxon_group, tag: r.tag || '', status: r.status }));
+      const rows = ok(await sb.from('checklist').select('species_id,status').eq('region_code', code));
+      const idx = Object.fromEntries((await api.speciesIndex()).map((s) => [s.id, s]));
+      return rows.map((r) => ({ ...idx[r.species_id], status: r.status })).filter((s) => s.id)
+        .sort((a, b) => (a.order || '').localeCompare(b.order || '') || (a.family || '').localeCompare(b.family || '') || a.sci.localeCompare(b.sci))
+        .map((s, i) => ({ n: i + 1, id: s.id, common: s.common, sci: s.sci, family: s.family, order: s.order, group: s.group, tag: s.status === 'introduced' ? 'I' : s.status === 'endemic' || s.endemic ? 'E' : '', status: s.status }));
+    },
     async nearbySpecies(lat, lng, km = 10, days = 3650) { need(); return ok(await sb.rpc('nearby_species', { p_lat: lat, p_lng: lng, p_km: km, p_days: days })); },
     async speciesMedia(id) { need(); return ok(await sb.from('species_media').select('*').eq('species_id', id).order('kind').order('sort').order('created_at')); },
     async publicStats() { need(); return ok(await sb.rpc('public_stats')); },
@@ -415,11 +436,17 @@
       async upsertSpecies(s) { need(); ok(await sb.from('species').upsert(toRow(s))); return s; },
       async annotateSpecies(id, patch) { need(); ok(await sb.from('species').update(pick(patch, ['distribution', 'habitat', 'endemic', 'iucn', 'sensitive', 'images', 'refs', 'id_notes', 'behaviour', 'similar_species'])).eq('id', id)); },
       async deleteSpecies(id) { need(); ok(await sb.from('species').delete().eq('id', id)); },
-      async checklistEntries(region) { need(); return ok(await sb.from('checklist').select('species_id,status').eq('region_code', region)); },
-      async setChecklistEntry(region, speciesId, status) {
+      async checklistEntries(region) {
         need();
-        if (!status) ok(await sb.from('checklist').delete().eq('region_code', region).eq('species_id', speciesId));
-        else ok(await sb.from('checklist').upsert({ region_code: region, species_id: speciesId, status }));
+        const r = await sb.from('checklist').select('species_id,status,tag,sort').eq('region_code', region);
+        return r.error ? ok(await sb.from('checklist').select('species_id,status').eq('region_code', region)) : r.data;
+      },
+      /** status null = remove; tag: '' | E | A | N | I | M | ? (packs, v8 database) */
+      async setChecklistEntry(region, speciesId, status, tag) {
+        need();
+        if (!status) return ok(await sb.from('checklist').delete().eq('region_code', region).eq('species_id', speciesId));
+        const row = { region_code: region, species_id: speciesId, status, ...(tag !== undefined ? { tag } : {}) };
+        ok(await sb.from('checklist').upsert(row));
       },
       async copyChecklist(from, to) {
         need();

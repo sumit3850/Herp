@@ -7,8 +7,8 @@
 <meta name="description" content="Record herping sessions, observations, GPS tracks and photos of reptiles and amphibians. Works offline.">
 <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)"><meta name="theme-color" content="#161d25" media="(prefers-color-scheme: dark)">
 <link rel="manifest" href="manifest.json">
-<link rel="icon" href="assets/icon.svg" type="image/svg+xml">
-<link rel="apple-touch-icon" href="assets/apple-touch-icon.png">
+<link rel="icon" href="assets/icon.svg?v=3" type="image/svg+xml">
+<link rel="apple-touch-icon" href="assets/apple-touch-icon.png?v=3">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <link rel="preload" href="assets/fonts/inter-latin-var.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="style.css">
@@ -985,6 +985,34 @@ body.recording .toast{bottom:calc(24px + env(safe-area-inset-bottom))}
 /* ═══════════ v16: palette A (slate & ocean blue) · light accents in dark mode take dark text ═══════════ */
 @media (prefers-color-scheme:dark){:root:not([data-theme="light"]):not(.nightred) .sr-cnt.has{color:var(--accent-ink)}}
 :root[data-theme="dark"]:not(.nightred) .sr-cnt.has{color:var(--accent-ink)}
+.rvpm{display:flex;align-items:center;gap:4px;margin-left:auto;flex:none}
+.rvpm button{width:32px;height:32px;border-radius:50%;border:0;background:var(--surface-2);color:var(--ink);display:grid;place-items:center;padding:0}
+.rvpm button .ic{width:16px;height:16px}.rvpm button:active{background:var(--accent-soft);color:var(--accent)}
+.rvpm .cntv{min-width:30px;text-align:center;margin:0!important;font-size:var(--fs4)!important;font-weight:600}
+.rvpm .rkdead{font-size:var(--fs1);color:#a3271b;font-weight:600;margin-right:4px}
+.sp.obsrow{display:flex;flex-wrap:nowrap;align-items:center;gap:10px}.sp.obsrow .nm{flex:1 1 auto;min-width:0}
+.sp.obsrow .badge{flex:none;margin-left:auto;align-self:center;font-size:var(--fs1);padding:3px 8px;white-space:nowrap}
+.badge.pend{background:var(--heard-soft);color:var(--heard);border-color:transparent}.badge.pend .ic{width:12px;height:12px}
+.ses-ic.off{color:var(--muted);position:relative}.ses-ic.off::after{content:"";position:absolute;left:9px;right:9px;top:50%;height:2px;background:currentColor;transform:rotate(-40deg);border-radius:2px}
+.trackopt{display:flex;align-items:center;gap:12px;margin-top:12px;padding:12px 14px;background:var(--surface);border-radius:var(--r);box-shadow:var(--sh1);text-align:left;cursor:pointer}
+.trackopt b{font-size:var(--fs3)}.trackopt .small{font-size:var(--fs2)}
+input.switch{appearance:none!important;-webkit-appearance:none!important;width:44px!important;min-width:44px;height:26px!important;min-height:0!important;border-radius:13px!important;border:0!important;padding:0!important;background:radial-gradient(circle at 13px 13px,#fff 9.5px,transparent 10.5px),#c9d1da!important;box-shadow:none!important;position:relative;flex:none;cursor:pointer;transition:background .15s;margin:0}
+input.switch::before,input.switch::after{display:none!important;content:none!important}
+input.switch:checked{background:radial-gradient(circle at 31px 13px,#fff 9.5px,transparent 10.5px),var(--accent)!important}
+.shprev{margin-top:12px;background:var(--surface-2);border-radius:var(--r);padding:10px;display:grid;place-items:center}
+.shprev img{max-width:100%;max-height:52vh;border-radius:8px;box-shadow:var(--sh2);background:#fff}
+.about{max-width:720px;margin:0 auto;padding:4px 0 40px}
+.about h1{font-size:var(--fs6);margin:6px 0 6px}.about .lead{font-size:var(--fs4);color:var(--ink-soft);margin:0 0 18px;line-height:1.5}
+.about h2{margin:28px 0 10px}.about p,.about li{font-size:var(--fs3);line-height:1.6;color:var(--ink)}
+.about ul{margin:6px 0 0;padding-left:20px}.about li{margin:4px 0}
+.about .acard{background:var(--surface);border-radius:var(--r);box-shadow:var(--sh1);padding:16px 18px;margin:10px 0}
+.about .acard h3{margin:0 0 6px!important;display:flex;align-items:center;gap:8px}.about .acard h3 .ic{width:18px;height:18px;color:var(--accent)}
+.about .diff{display:grid;gap:10px;grid-template-columns:1fr}@media(min-width:640px){.about .diff{grid-template-columns:1fr 1fr}}
+.about .diff .acard{margin:0}.about .muted{color:var(--ink-soft)}
+.about .roles{width:100%;border-collapse:collapse;font-size:var(--fs2);background:var(--surface);border-radius:var(--r);overflow:hidden;box-shadow:var(--sh1)}
+.about .roles th,.about .roles td{padding:9px 10px;border-bottom:1px solid var(--line-soft);text-align:left;vertical-align:top}.about .roles th{font-weight:600;background:var(--surface-2)}
+.about .roles td:not(:first-child),.about .roles th:not(:first-child){text-align:center;width:72px}.about .yes{color:var(--accent);font-weight:700}.about .no{color:var(--muted)}
+.rv{padding-bottom:calc(96px + env(safe-area-inset-bottom))}
 </style>
 </head>
 <body>
@@ -1049,6 +1077,7 @@ body.recording .toast{bottom:calc(24px + env(safe-area-inset-bottom))}
     <div id="ex-list"></div><div id="ex-map" class="hidden"></div>
   </section>
   <section class="view" id="v-top"><div id="top"></div></section>
+  <section class="view" id="v-about"><div id="about"></div></section>
   <section class="view" id="v-me"><div id="me"></div></section>
   <section class="view" id="v-species"><div id="spp"></div></section>
 </main>

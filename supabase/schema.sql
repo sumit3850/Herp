@@ -1299,7 +1299,8 @@ grant insert, update, delete on public.species_notes to authenticated;
 create or replace function public.guard_species_note() returns trigger language plpgsql security definer set search_path = public as $$
 begin
   if tg_op = 'INSERT' then
-    new.author_name := coalesce((select username from public.profiles where id = auth.uid()), '');
+    -- app users get their username; a server-side seed (SQL Editor, no signed-in user) keeps its own label, e.g. 'HerpWatch team draft'
+    new.author_name := case when auth.uid() is null then coalesce(nullif(new.author_name, ''), 'HerpWatch') else coalesce((select username from public.profiles where id = auth.uid()), '') end;
     new.status := 'pending'; new.decided_by := null; new.decided_at := null;
   elsif new.status is distinct from old.status then
     if not public.is_admin() then raise exception 'only the Admin approves descriptions' using errcode = '42501'; end if;

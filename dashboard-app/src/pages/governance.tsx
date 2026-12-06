@@ -310,7 +310,7 @@ function PendingNotes() {
       <CardContent className="flex flex-col gap-3">
         {rows.map((n) => (
           <div key={n.id} className="rounded-md border p-3">
-            <p className="text-sm"><b>{spById[n.species_id]?.common || n.species_id}</b> · {NOTE_SECTIONS[n.section] || n.section} · <span className="text-muted-foreground">@{n.author_name}</span></p>
+            <p className="text-sm"><b>{spById[n.species_id]?.common || n.species_id}</b> · {NOTE_SECTIONS[n.section] || n.section} · <span className="text-muted-foreground">{/\s/.test(n.author_name) ? n.author_name : "@" + n.author_name}</span></p>
             <p className="mt-1 whitespace-pre-wrap text-sm">{n.body}</p>
             {n.sources && <p className="mt-1 text-xs text-muted-foreground">Sources: {n.sources}</p>}
             <div className="mt-2 flex gap-2">

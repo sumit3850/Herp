@@ -1,0 +1,353 @@
+[
+  {
+    "id": "blythophryne-beryet",
+    "description": "A tiny toad, only about 2–2.7 cm long, that lives in bushes rather than on the ground. It is reddish-brown with two faint dark inverted-V marks on the back and has small sticky discs on its finger and toe tips. It is the only member of its genus and is found nowhere else in the world.",
+    "identification": [
+      "Very small: snout–vent length (snout to vent) 21.8–27.4 mm; females slightly larger than males",
+      "Long, slender parotoid glands (poison glands) behind the eyes; when handled it oozes a white, strong-smelling secretion",
+      "Finger and toe tips widened into discs; fingers basally webbed, toes partly webbed",
+      "Tympanum (eardrum) clearly visible, a little smaller than the eye; dark chocolate band from snout through the eye past the tympanum; throat dark brown",
+      "Call: a long, even, high-pitched series of 'pip-pip-pip' notes given from leaves at night"
+    ],
+    "similar": [
+      "vs Asian Common Toad (Duttaphrynus melanostictus): much larger, warty with black-tipped warts and black-edged bony ridges on the head, no toe discs, lives on the ground",
+      "vs Andaman Balloon Frog (Kaloula ghoshi): larger and plump, no parotoid glands, broad flat discs on the fingers only"
+    ],
+    "habitat": "Mostly evergreen forest. At night it sits on leaves of herbs and shrubs about 1–1.5 m up; by day it hides in leaf litter. Breeding starts in June with the monsoon: eggs are laid in small rain-filled tree holes in shrubs, where the tadpoles develop.",
+    "distribution": "Endemic to the Andaman Islands: recorded from South Andaman (Mt Harriet), Rutland, Havelock, Little Andaman and North Andaman (Saddle Peak), and from caves on Interview and Chalis-Ek islands.",
+    "sources": "Chandramouli et al. 2016, ZooKeys 555: 57–90 (original description); Amphibian Species of the World (Frost, 2026); Harikrishnan & Vasudevan 2018, Alytes 36"
+  },
+  {
+    "id": "duttaphrynus-melanostictus",
+    "description": "The familiar large brown toad of gardens, roads and villages. It has dry, warty skin, large poison glands behind the eyes and black-edged bony ridges on the head. It is active at night and is often seen under street lights catching insects.",
+    "identification": [
+      "Large, heavy-bodied toad; adults commonly over 7 cm",
+      "Raised bony ridges on the top of the head, edged in black",
+      "Large oval parotoid glands (poison glands) behind the eyes",
+      "Skin covered in warts, many with dark or black tips; no discs on finger or toe tips",
+      "Call: a long, rattling trill, often from many males together at breeding pools"
+    ],
+    "similar": [
+      "vs Andaman Bush Toad (Blythophryne beryet): tiny (under 3 cm), with toe discs, lives on leaves of bushes",
+      "vs Andaman Balloon Frog (Kaloula ghoshi): no parotoid glands or head ridges, broad discs on the fingers, round body with a small head"
+    ],
+    "habitat": "Villages, towns, farmland, plantations and forest edges; common around houses. Breeds in ponds, ditches and puddles in the rainy season, laying eggs in long strings.",
+    "distribution": "Found in both the Andaman and Nicobar groups, mostly around settlements. Many sources treat the island populations as introduced, but this is debated. Widespread from Pakistan and India to China and Indonesia.",
+    "sources": "Amphibian Species of the World (Frost, 2026), incl. Lever 2003 and the synonym Bufo camortensis from Camorta; Harikrishnan & Vasudevan 2018, Alytes 36; IN-AN.json"
+  },
+  {
+    "id": "fejervarya-limnocharis",
+    "description": "A small brown frog of wet grassland and paddy fields, with warty skin and short ridges on the back. Many have a pale stripe down the middle of the back. In the islands it is known only from the Nicobars.",
+    "identification": [
+      "Small to medium-sized; males roughly 3–4 cm",
+      "Males have a black 'M'-shaped mark across the throat over the vocal sacs",
+      "Back warty with short broken skin ridges; a pale mid-back stripe is often present but not always",
+      "Toes partly webbed; webbing does not reach the toe tips"
+    ],
+    "similar": [
+      "vs Nicobar Cricket Frog (Minervarya nicobariensis): larger and stouter, head wider than long, back of the thigh red with a fine black net pattern, a forest frog",
+      "vs Mangrove Frog (Fejervarya moodiei): larger (males 4.3–6.3 cm), separate dark blotches on each side of the throat instead of an 'M', brackish coastal habitats, Andaman only"
+    ],
+    "habitat": "Open wet places: paddy fields, marshes, ditches and rain puddles, often near villages. Calls at night, mainly in the rainy season.",
+    "distribution": "Nicobar Islands only; the Nicobar population was identified as F. limnocharis in a 2020 study. The name is still used for a group of similar frogs whose true species limits are unsettled. Records of this species from the Andamans are now thought to be other frogs.",
+    "sources": "Chandramouli et al. 2020, Taprobanica 9(2): 194–204; Amphibian Species of the World (Frost, 2026); Yodthong et al. 2019, ZooKeys 883 (throat pattern); Garg et al. 2022, Vertebrate Zoology 72: 169–199"
+  },
+  {
+    "id": "fejervarya-moodiei",
+    "description": "A fairly large, stout brown frog of the coast that can live in salty and brackish water. It was long called the Crab-eating Frog (F. cancrivora). It hides in mud holes and among mangrove roots by day and comes out at night.",
+    "identification": [
+      "Medium to large: snout–vent length 4.3–6.3 cm in males, 5.0–8.2 cm in females",
+      "Males have triangular or squarish dark blotches on each side of the throat over the vocal sacs (not a single 'M' mark)",
+      "Toes well webbed, more than in cricket frogs; inner tarsal ridge (skin ridge on the inner side of the ankle) weak",
+      "Back warty with short skin folds; colour brown to olive with darker spots"
+    ],
+    "similar": [
+      "vs Andaman Frog (Minervarya andamanensis): smaller (males 3.6–4.2 cm), less webbing, back of the thigh brown with a yellowish net pattern, not tied to brackish water",
+      "vs Indian Bullfrog (Hoplobatrachus tigerinus): much larger, usually with a thin pale line down the back; breeding males yellow with blue vocal sacs"
+    ],
+    "habitat": "Mangroves, coastal marshes, brackish fish ponds, ditches and coastal paddy fields. Look at night along the edges of tidal creeks and ponds; it escapes into holes or water when disturbed.",
+    "distribution": "Coastal parts of the Andaman Islands; the Andaman population was confirmed as F. moodiei in 2020. Also along coasts from eastern India and Bangladesh to southern China, Thailand and the Philippines.",
+    "sources": "Chandramouli et al. 2020, Taprobanica 9(2): 194–204; Yodthong et al. 2019, ZooKeys 883: 119–153; Amphibian Species of the World (Frost, 2026)"
+  },
+  {
+    "id": "hoplobatrachus-tigerinus",
+    "description": "A very large, powerful frog, one of the biggest in South Asia, brought to the Andamans by people. Most of its diet by volume is small vertebrates, including endemic island species, so it is a threat to the native island frogs.",
+    "identification": [
+      "Very large; adults often well over 10 cm",
+      "Olive to yellowish-green or brown with dark spots, usually with a thin pale line along the middle of the back",
+      "Toes fully webbed",
+      "Breeding males turn bright yellow and show a pair of blue vocal sacs at the corners of the mouth"
+    ],
+    "similar": [
+      "vs Mangrove Frog (Fejervarya moodiei): smaller (up to about 8 cm), less webbing, dark blotches on the throat of males, no yellow breeding colour",
+      "vs Andaman Frog (Minervarya andamanensis): much smaller (under 6 cm), toes only moderately webbed"
+    ],
+    "habitat": "Ponds, paddy fields, wetlands and drains near villages and farms. Very loud choruses after the first heavy monsoon rains. Report any sightings from new islands.",
+    "distribution": "Introduced and invasive in the Andamans, probably in the early 2000s with fish-farming stock; recorded from six inhabited Andaman islands. Not yet known from the Nicobars (2019). Native to the Indian subcontinent and Myanmar.",
+    "sources": "Mohanty & Measey 2018, PeerJ 6: e5698; Amphibian Species of the World (Frost, 2026); Harikrishnan & Vasudevan 2018, Alytes 36"
+  },
+  {
+    "id": "limnonectes-hascheanus",
+    "description": "A small frog of the Malay Peninsula, Thailand and Myanmar that was once listed for the Andamans. A 2022 study found no evidence for it in the islands. It is kept here only so that old records can be checked.",
+    "identification": [
+      "No confirmed specimen from the islands; do not record this species without a specimen or DNA check",
+      "Old Andaman 'hascheanus' were described with a W-shaped mark on the back; Charles Darwin's Frog can show the same mark",
+      "Small brown frogs of this kind in the Andamans are almost certainly Charles Darwin's Frog or the Andaman Frog"
+    ],
+    "similar": [
+      "vs Charles Darwin's Frog (Minervarya charlesdarwini): very variable small forest frog that sometimes has a W- or V-shaped ridge on the back; the likely source of the old records",
+      "vs Andaman Frog (Minervarya andamanensis): stouter, back of the thigh with a yellowish net pattern"
+    ],
+    "habitat": "In its true range it lives in hill forest of the southern Malay Peninsula. Not known from any habitat in the islands.",
+    "distribution": "Doubtful. The Andaman record goes back to old museum specimens that are now lost; Garg et al. (2022) showed the records rest on misidentified Minervarya andamanensis and M. charlesdarwini and recommended removing it from the Andaman list.",
+    "sources": "Garg et al. 2022, Vertebrate Zoology 72: 169–199; Amphibian Species of the World (Frost, 2026), citing Inger & Stuart 2010 and Harikrishnan & Vasudevan 2018"
+  },
+  {
+    "id": "limnonectes-shompenorum",
+    "description": "The largest frog of the Nicobar Islands, a heavy-bodied brown 'fanged frog' that can reach about 8–9 cm. Big males have tooth-like bony points on the lower jaw. It is poorly studied in India.",
+    "identification": [
+      "Large and robust; adults about 8–9 cm snout–vent length",
+      "Males have enlarged tooth-like projections (odontoids) at the front of the lower jaw and a large head",
+      "Toes extensively webbed",
+      "Brown, fairly smooth to slightly warty skin; large hind legs"
+    ],
+    "similar": [
+      "vs Nicobar Cricket Frog (Minervarya nicobariensis): smaller (males 4–5 cm), webbing not past the third joint of the longest toe, back of the thigh red with a fine black net",
+      "vs Nicobar Frog (Hylarana nicobariensis): small and slender, pointed snout, dark mask through the eye"
+    ],
+    "habitat": "Forest and forest edges, mostly near streams and rivers; in Sumatra also found in old rice fields beside forest. Active at night, especially in rain.",
+    "distribution": "In India known from Great Nicobar (type locality on the East–West Road). Also recorded from Sumatra and Enggano Island, Indonesia. The Nicobar population has not yet been studied genetically.",
+    "sources": "Das 1996, J. South Asian Nat. Hist. 2 (original description, via ASW); Amphibian Species of the World (Frost, 2026); Teynié et al. 2010, Zootaxa 2416 (Plazi treatment); Garg et al. 2022, Vertebrate Zoology 72"
+  },
+  {
+    "id": "minervarya-agricola",
+    "description": "A small brown cricket frog of fields and open wet ground, common across mainland South Asia. It was found in the Andamans only in 2022, when DNA showed that frogs earlier called by other names were this species. It looks very like other small brown frogs and is hard to tell apart in the field.",
+    "identification": [
+      "Small cricket frog, the smallest of the brown open-country frogs in the Andamans",
+      "Warty back with short broken skin ridges; colour and pattern vary, often with a pale mid-back stripe",
+      "A thin fejervaryan line (a fold running along each side of the belly) is present, as in other Minervarya",
+      "Toes only partly webbed; toe tips without discs",
+      "Field identification is uncertain; a photo of the back, thighs, belly and foot helps reviewers"
+    ],
+    "similar": [
+      "vs Andaman Frog (Minervarya andamanensis): larger and stouter (males 3.6–4.2 cm), back of the thigh with a yellowish net pattern, small tubercles on the forearm",
+      "vs Charles Darwin's Frog (Minervarya charlesdarwini): a forest frog with an elongate body, no net pattern on the thighs, breeds in tree holes",
+      "vs Mangrove Frog (Fejervarya moodiei): much larger, well-webbed toes, brackish coastal habitats"
+    ],
+    "habitat": "Open, wet lowland places from sea level to about 130 m: paddy fields, grassy marshes, ditches and puddles, often near villages. Calls at night in the rainy season.",
+    "distribution": "Andaman Islands: North Andaman, Middle Andaman, Baratang, South Andaman, Neil, Havelock and Little Andaman. Andaman DNA is identical to mainland populations. Widespread in India, Sri Lanka, Bangladesh, Nepal and Myanmar.",
+    "sources": "Garg et al. 2022, Vertebrate Zoology 72: 169–199; Amphibian Species of the World (Frost, 2026)"
+  },
+  {
+    "id": "minervarya-andamanensis",
+    "description": "A stout, medium-sized brown frog found only in the Andamans, and one of the commonest frogs there. Its colour and skin texture vary a lot; the classic form is chestnut-brown on the back with dark brown sides, but many are plain or patterned differently.",
+    "identification": [
+      "Medium-sized and stout: snout–vent length 3.6–4.2 cm in males, 3.9–5.7 cm in females",
+      "Back of the thigh light to dark brown with a yellowish net (reticulated) pattern",
+      "Small tubercles (raised bumps) on the forearm; a small outer metatarsal tubercle (bump at the base of the outer toes)",
+      "Toes moderately webbed; finger and toe tips only slightly swollen, without discs",
+      "Upper part of the tympanum (eardrum) and the fold above it dark brown"
+    ],
+    "similar": [
+      "vs Charles Darwin's Frog (Minervarya charlesdarwini): smaller (males 2.5–3 cm), slimmer body, no forearm tubercles, back of the thigh brown or orange-brown without a net pattern",
+      "vs Agricultural Cricket Frog (Minervarya agricola): smaller, a frog of open fields; no yellowish net on the thighs",
+      "vs Mangrove Frog (Fejervarya moodiei): larger with more webbing, dark blotches on the throat of males, brackish water"
+    ],
+    "habitat": "A generalist found in forest, plantations, paddy fields, streams and village ponds from sea level into the hills. Breeds in open water bodies; breeding is most active early in the monsoon (May–June).",
+    "distribution": "Endemic to the Andaman Islands, widespread in all main groups: North Andaman (incl. Landfall, East, Paget, Smith and Interview islands), Middle Andaman (incl. Long and Baratang), South Andaman (incl. Havelock, Neil, Rutland, Tarmugli, Alexandra and Boat islands) and Little Andaman. The Little Andaman population is genetically distinct.",
+    "sources": "Garg et al. 2022, Vertebrate Zoology 72: 169–199 (revised diagnosis); Chandramouli et al. 2021, Spixiana 44 (via ASW); Amphibian Species of the World (Frost, 2026)"
+  },
+  {
+    "id": "minervarya-charlesdarwini",
+    "description": "A small, slim forest frog found only in the Andamans, named after Charles Darwin. Its colour is extremely variable, from grey or brown to reddish, sometimes with a pale stripe or band down the back. Unusually for its group, it breeds in water-filled tree holes.",
+    "identification": [
+      "Small with an elongate body: snout–vent length 2.5–3.0 cm in males, 3.1–3.7 cm in females",
+      "Skin smooth to warty; some have a broken inverted-V (chevron) ridge in the middle of the back",
+      "Upper two-thirds of the tympanum (eardrum) and the fold above it dark brown",
+      "No net pattern on the groin or thighs (back of the thigh plain brown or orange-brown)",
+      "Toe webbing reduced, reaching only about the second joint of the longest toe; throat brownish or grey, belly yellowish-white"
+    ],
+    "similar": [
+      "vs Andaman Frog (Minervarya andamanensis): larger and stout (males 3.6–4.2 cm), forearm tubercles, yellowish net on the back of the thigh, breeds in open water",
+      "vs Agricultural Cricket Frog (Minervarya agricola): a frog of open fields and paddies rather than forest floor"
+    ],
+    "habitat": "Mostly forest, on the forest floor and among leaf litter, from sea level to about 600 m. Breeds in phytotelmata (small pools of rainwater held in tree holes and plant cavities), where the tadpoles develop.",
+    "distribution": "Endemic to the Andaman Islands and now known to be widespread: North Andaman, Interview, Middle Andaman, Baratang, Long, South Andaman, Neil, Havelock, Boat, Red Skin, Alexandra, Rutland, Tarmugli and Little Andaman. Its IUCN 'Critically Endangered' listing (2004) dates from when it was known only from Mt Harriet.",
+    "sources": "Garg et al. 2022, Vertebrate Zoology 72: 169–199; Das 1998, Hamadryad 23 (original description); Chandramouli 2017, Alytes 33; Amphibian Species of the World (Frost, 2026)"
+  },
+  {
+    "id": "minervarya-nicobariensis",
+    "description": "A stout, medium-sized brown frog found only in the Nicobar Islands. It is the Nicobar counterpart of Charles Darwin's Frog and has a broad head and red, net-patterned thighs. It lives mainly in forest.",
+    "identification": [
+      "Medium-sized and robust; males 4.0–5.0 cm snout–vent length",
+      "Head wider than long",
+      "Back of the thigh light to dark red with a fine black net pattern",
+      "Scattered tubercles with black spots on the back and sides; short broken skin folds on the back; no outer metatarsal tubercle (bump at the base of the outer toes)",
+      "Upper two-thirds of the tympanum (eardrum) dark brown"
+    ],
+    "similar": [
+      "vs Common Grass Frog (Fejervarya limnocharis): smaller, head longer than wide, males with a black 'M' mark on the throat, a frog of paddies and open wet ground",
+      "vs Shompen Frog (Limnonectes shompenorum): much larger (8–9 cm), toes extensively webbed, males with tooth-like points on the lower jaw"
+    ],
+    "habitat": "Mainly forest, from sea level to about 170 m. Like Charles Darwin's Frog it appears to breed in small water bodies held in plants and tree holes.",
+    "distribution": "Endemic to the Nicobar Islands: central group (Bompoka, Kamorta, Nancowry, Katchal) and southern group (Little Nicobar, Great Nicobar).",
+    "sources": "Garg et al. 2022, Vertebrate Zoology 72: 169–199; Chandramouli & Prasad 2020, Taprobanica 9(2) (via ASW); Amphibian Species of the World (Frost, 2026)"
+  },
+  {
+    "id": "kaloula-ghoshi",
+    "description": "A plump, round-bodied frog with a short snout and broad, flat discs on its fingers, found only in the Andamans. It climbs well. It was long treated as a subspecies of a Southeast Asian species and was raised to a full species in 2018.",
+    "identification": [
+      "Medium-sized and stocky with a small head and short, blunt snout; the type specimen measured 4.35 cm",
+      "Finger tips expanded into broad, flat-ended discs; toe tips only slightly widened",
+      "Toes with only a trace of webbing at the base",
+      "Skin finely granular on top; a large dark, roughly symmetrical blotch on the back"
+    ],
+    "similar": [
+      "vs Asian Common Toad (Duttaphrynus melanostictus): warty with large parotoid glands behind the eyes and black bony ridges on the head, no finger discs",
+      "vs Chakrapani's Narrow-mouthed Frog (Microhyla chakrapanii): much smaller (about 2 cm), slim, with a dark band along each side"
+    ],
+    "habitat": "Forest and wooded areas; semi-arboreal, climbing into vegetation as well as moving on the ground. Its natural history and call were described by Chandramouli & Prasad (2018).",
+    "distribution": "Endemic to the Andaman Islands: recorded from North, Middle, South and Little Andaman, Rutland and Long Island.",
+    "sources": "Cherchi 1954, Doriana 1(47) (original description); Chandramouli & Prasad 2018, Tropical Natural History 18: 40–53 (via ASW and abstract); Chandramouli et al. 2016, ZooKeys 555; Amphibian Species of the World (Frost, 2026)"
+  },
+  {
+    "id": "microhyla-chakrapanii",
+    "description": "A tiny narrow-mouthed frog, about 2 cm long, with a small pointed head and a dark band along each side. It lives on the ground and spends much time hidden under grass. It is found only in the Andamans.",
+    "identification": [
+      "Very small: males 1.7–2.2 cm snout–vent length",
+      "A thin pale line or narrow skin fold down the middle of the back from snout to vent",
+      "A dark band along each side from the snout almost to the groin, and a light streak from the back of the eye to the shoulder",
+      "Toe tips with small discs that have no grooves; toe webbing absent or only a trace",
+      "Tympanum (eardrum) not visible"
+    ],
+    "similar": [
+      "vs Nicobar Narrow-mouthed Frog (Microhyla nakkavaram): Nicobar only; toe discs have a groove on top and two small tubercles with ( )-shaped marks sit on the middle of the back",
+      "vs Burmese Chorus Frog (Micryletta inornata): known from a single doubtful juvenile record; check any unusual narrow-mouthed frog with a reviewer"
+    ],
+    "habitat": "Grass at the edges of temporary pools and puddles, mainly in secondary forest, also paddy fields and evergreen forest. Most often found in the breeding season (mostly around November).",
+    "distribution": "Endemic to the Andaman Islands: described from Mayabunder (Middle Andaman) and also recorded from South Andaman, Long Island and Baratang; later surveys report it from further islands.",
+    "sources": "Garg et al. 2019, Vertebrate Zoology 69: 1–71; Pillai 1977, Proc. Indian Acad. Sci. B 86 (original description, via Garg et al.); Amphibian Species of the World (Frost, 2026)"
+  },
+  {
+    "id": "micryletta-inornata",
+    "description": "A small, slender narrow-mouthed frog of Myanmar and Sumatra. Its presence in the Andamans rests on a single juvenile and is doubtful. The name itself covers several similar species that are still being sorted out.",
+    "identification": [
+      "Small, slender narrow-mouthed frog with a small head",
+      "Island record based on one juvenile; adult island specimens unknown",
+      "Any suspected record needs clear photos (back, sides, belly, hands and feet) or a specimen for review"
+    ],
+    "similar": [
+      "vs Chakrapani's Narrow-mouthed Frog (Microhyla chakrapanii): the common tiny narrow-mouthed frog of the Andamans, with a pale mid-back line and a dark band along each side"
+    ],
+    "habitat": "No habitat information from the islands. To confirm it, search temporary pools on rainy nights around South Point, South Andaman, and photograph any unfamiliar narrow-mouthed frog.",
+    "distribution": "Doubtful. Known only from one juvenile from South Point, South Andaman; Harikrishnan & Vasudevan (2018) considered the record tentative because the specimen is a juvenile and M. inornata is a species complex.",
+    "sources": "Harikrishnan & Vasudevan 2018, Alytes 36 (via ASW); Amphibian Species of the World (Frost, 2026); IN-AN.json"
+  },
+  {
+    "id": "microhyla-nakkavaram",
+    "description": "A tiny, slim narrow-mouthed frog under 2 cm long, common in rain puddles on the southern Nicobars. It has dark sides with bluish mottling and a fine pale line down the back. It was described in 2022; older Indian records called it M. heymonsi.",
+    "identification": [
+      "Very small and slender: males 1.6–1.9 cm, females about 2.1 cm snout–vent length",
+      "Two small tubercles (bumps) on the middle of the back, each framed by ( )-shaped dark marks; a thin pale line from snout tip to vent",
+      "Sides blackish-brown from snout nearly to groin, with ash-blue mottling below; soles of the feet dark brown",
+      "Finger and toe tips weakly widened into discs with a groove on top; toe webbing only a trace",
+      "Call: rapid series of short notes, like a comb being rubbed, on rainy evenings"
+    ],
+    "similar": [
+      "vs Chakrapani's Narrow-mouthed Frog (Microhyla chakrapanii): Andaman only; toe discs without grooves and no ( )-marked tubercles on the back",
+      "vs Common Grass Frog (Fejervarya limnocharis): even young ones have a broad head with a visible tympanum (eardrum), longer legs, warty back with skin ridges"
+    ],
+    "habitat": "Very adaptable: evergreen, deciduous, littoral and beach forest, and temporary rain puddles in fields and around houses. Common in the monsoon (June–September); calls from about 18:00 to 22:00, especially on rainy nights.",
+    "distribution": "Southern Nicobars: Great Nicobar, Kondul and Little Nicobar. A specimen once reported from the Andamans was mislabelled and came from the Nicobars. Outside India it is reported from Sumatra and Nias.",
+    "sources": "Garg et al. 2022, Zoological Studies 61: 2 (original description); Garg et al. 2019, Vertebrate Zoology 69; Amphibian Species of the World (Frost, 2026)"
+  },
+  {
+    "id": "hylarana-chozhai",
+    "description": "A small, slender stream frog with long legs and sticky finger discs, found only on Great Nicobar. It belongs to the copper-cheeked frog group of Southeast Asia and was described in 2025. Little is yet known about it.",
+    "identification": [
+      "Small for its group: females up to about 4.6 cm, males about 3.4 cm snout–vent length",
+      "Males have a single vocal sac in the middle of the throat",
+      "As in its group: slender body, finger and toe tips widened into discs with a groove around the edge, extensive toe webbing and a pale upper lip",
+      "Found beside forest streams"
+    ],
+    "similar": [
+      "vs Nicobar Frog (Hylarana nicobariensis): long pointed snout, bronze-brown back with a dark mask through the eye, toe tips hardly widened",
+      "vs Green Paddy Frog (Hylarana erythraea): larger, green back with a pale stripe along each side of the back, lives in ponds and marshes",
+      "vs Nicobar Tree Frog (Polypedates insularis): larger, often with an hourglass mark on the back, makes foam nests"
+    ],
+    "habitat": "Streams in evergreen forest; the type locality is a forest stream along the East–West Road at about 130 m. Search stream banks and overhanging plants at night.",
+    "distribution": "Endemic to Great Nicobar. Earlier reports of the Copper-cheeked Frog (Hylarana chalconota) from the island refer to this species.",
+    "sources": "Naveen et al. 2025, J. Asia-Pacific Biodiversity 18: 373–379 (via ASW and abstract); Inger et al. 2009, Zool. J. Linn. Soc. 155 (chalconota group characters); Amphibian Species of the World (Frost, 2026)"
+  },
+  {
+    "id": "hylarana-erythraea",
+    "description": "A medium-sized, smooth-skinned green-and-brown frog of ponds and marshes, common in Southeast Asia. In the islands it is known only from photographs near Campbell Bay on Great Nicobar. Whether it is native there or was brought in is unclear.",
+    "identification": [
+      "Back bright green to olive; sides brown",
+      "A distinct pale (cream or yellowish) fold or stripe along each side of the back, from eye to hip",
+      "Pale stripe along the upper lip; smooth skin",
+      "Toes well webbed; finger and toe tips only slightly widened",
+      "Males have a large gland on the upper arm (humeral gland); females clearly larger than males"
+    ],
+    "similar": [
+      "vs Chola Copper-cheeked Frog (Hylarana chozhai): smaller, with clearly widened finger discs, found along forest streams",
+      "vs Nicobar Frog (Hylarana nicobariensis): brown with a long pointed snout and a dark mask through the eye, no green back"
+    ],
+    "habitat": "Ponds, marshes, ditches and paddy fields with plenty of vegetation, usually in open country near settlements.",
+    "distribution": "Nicobar Islands: only photographic records near Campbell Bay, Great Nicobar; its status and identity in the islands need confirmation. Native range mainland and island Southeast Asia; introduced in the Philippines and parts of Indonesia.",
+    "sources": "Harikrishnan & Vasudevan 2018, Alytes 36: 254–255 (via ASW); Amphibian Species of the World (Frost, 2026); Garg et al. 2022, Vertebrate Zoology 72 (discussion)"
+  },
+  {
+    "id": "hylarana-nicobariensis",
+    "description": "A slender, long-legged brown frog with a long, pointed snout and a dark mask through the eye, about 3.5–5 cm long. It was first named from the Nicobar Islands and also occurs widely in Southeast Asia. Its genus is still debated.",
+    "identification": [
+      "Slender; adults roughly 3.5–5 cm snout–vent length",
+      "Long, sharply pointed snout; dark mask from the snout through the eye",
+      "Bronze-brown back; bright white marks on the upper lip; creamy belly",
+      "Prominent humeral glands (gland swellings) on the front of the upper arms"
+    ],
+    "similar": [
+      "vs Green Paddy Frog (Hylarana erythraea): green back with a pale stripe along each side, broader snout",
+      "vs Chola Copper-cheeked Frog (Hylarana chozhai): clearly widened finger and toe discs, found along forest streams"
+    ],
+    "habitat": "Open wet places, ponds, ditches, swamps and forest edges, often near people.",
+    "distribution": "Nicobar Islands (the type locality is in the Nicobars). Also reported from Thailand, Malaysia, Indonesia and the Philippines, but this may be several species; Nicobar identifications need confirmation.",
+    "sources": "Amphibian Species of the World (Frost, 2026); Chandramouli et al. 2020, Taprobanica 9(1): 121–132 (as Bijurana); Chan et al. 2020, Zootaxa 4877; Sanguila et al. 2026 (Plazi treatment, identification characters)"
+  },
+  {
+    "id": "polypedates-insularis",
+    "description": "The only tree frog (foam-nest frog) of the Nicobar Islands, with large sticky discs on its fingers and toes. Females are much bigger than males. Many have an hourglass-shaped mark on the back, but some lack it.",
+    "identification": [
+      "Males 4.0–4.3 cm, females 6.7–7.4 cm snout–vent length",
+      "Large adhesive discs on fingers and toes; climbs well",
+      "Often an hourglass-shaped dark mark on the back (absent in some individuals)",
+      "Males have no visible external vocal sac; in breeding they show a thick white pad on the first finger",
+      "Call: low, interrupted 'trk… trk… trk…' notes followed by chuckles"
+    ],
+    "similar": [
+      "vs Chola Copper-cheeked Frog (Hylarana chozhai): smaller, slim stream frog without an hourglass mark, does not make foam nests",
+      "vs Nicobar Frog (Hylarana nicobariensis): pointed snout, dark mask through the eye, small toe tips, ground-dwelling"
+    ],
+    "habitat": "Evergreen forest, plantations and vegetation near houses, below 500 m. Breeds in the monsoon (late May–September) and after January–March rains. Males gather around rainwater in barrels, tanks and pools; the female makes a white foam nest about 5–6 cm across above the water.",
+    "distribution": "Endemic to the southern Nicobars: Great Nicobar, Little Nicobar and Pilo Milo. Not found in surveys of the central and northern Nicobars. Old Nicobar records of P. leucomystax belong to this species.",
+    "sources": "Chandramouli 2018, Spixiana 41: 147–154; Das 1995 (original description, via ASW); Amphibian Species of the World (Frost, 2026)"
+  },
+  {
+    "id": "feihyla-vittata",
+    "description": "A small, slim bush frog, 2–3 cm long, with a bold pale stripe along each side of the back. It lays light-green eggs in bubble nests on leaves above water, and females guard the eggs. In India it is known only from the Andamans.",
+    "identification": [
+      "Small and slender: males 2.1–2.6 cm, females 2.4–2.9 cm snout–vent length",
+      "A pair of contrasting pale stripes from the snout tip over the eyelids to near the vent",
+      "Back and limbs densely speckled with fine dark brown dots",
+      "Tympanum (eardrum) hidden; toe webbing moderate, finger webbing only a trace",
+      "Eggs light green, in sticky bubble nests on leaves"
+    ],
+    "similar": [
+      "vs Andaman Bush Toad (Blythophryne beryet): parotoid glands behind the eyes, faint inverted-V marks on the back, no pale side stripes",
+      "vs Chakrapani's Narrow-mouthed Frog (Microhyla chakrapanii): ground-dwelling, with a dark (not pale) band along each side"
+    ],
+    "habitat": "Shrubs, banana plants and herbs at the edges of paddy fields and other standing water, 0.1–2 m above the water. Breeds early in the monsoon (June); many frogs gather on plants and lay clutches on leaves; females cover the eggs with a jelly secretion and may free the tadpoles into the water below.",
+    "distribution": "Middle and North Andaman (first reported in 2020; common at Rangat). Also lowland Myanmar and western Thailand. Biju et al. (2020) placed it in Rohanixalus; Amphibian Species of the World keeps it in Feihyla.",
+    "sources": "Biju et al. 2020, Zootaxa 4878: 1–55 (Plazi treatment); Amphibian Species of the World (Frost, 2026)"
+  }
+]

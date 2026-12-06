@@ -2015,6 +2015,23 @@ document.addEventListener('click', (e) => { const b = e.target.closest('[data-bu
 
 /** full-screen species page (under Explore): gallery, description, calls, videos, distribution map, research papers */
 let spPage = { id: null, back: 'explore', map: null };
+/** approved species notes as one short account: description, how to identify, similar species, habitat (where to look), distribution in the pack */
+const NOTE_ORDER = ['description', 'identification', 'similar', 'habitat', 'distribution', 'behaviour', 'notes'];
+function notesHtml(notes) {
+  if (!notes?.length) return '';
+  const head = { description: '', identification: 'How to identify', similar: 'Similar species', habitat: 'Habitat · where to look', distribution: 'Distribution in ' + (mapPack() === 'IN-AN' ? 'the Andaman & Nicobar Islands' : packName(mapPack())), behaviour: 'Behaviour', notes: 'Notes' };
+  const bullets = (t, vs) => `<ul class="spacc-ul">${t.split(/\n+/).map((x) => x.replace(/^\s*[-•*]\s*/, '').trim()).filter(Boolean).map((x) => {
+    const m = vs && x.match(/^vs\.?\s+([^:]+):\s*(.*)$/i);
+    return `<li>${m ? `<b>${esc(m[1])}</b>: ${esc(m[2])}` : esc(x)}</li>`; }).join('')}</ul>`;
+  const list = [...notes].sort((p, q) => NOTE_ORDER.indexOf(p.section) - NOTE_ORDER.indexOf(q.section));
+  const authors = [...new Set(list.map((n) => n.author_name).filter(Boolean))];
+  const sources = [...new Set(list.map((n) => n.sources).filter(Boolean))];
+  return `<div class="spacc">${list.map((n) => {
+    const h = head[n.section] ?? '', lines = /\n/.test(n.body) || ['identification', 'similar'].includes(n.section);
+    return `<section class="spacc-s">${h ? `<h4>${esc(h)}</h4>` : ''}${lines ? bullets(n.body, n.section === 'similar') : `<p>${esc(n.body)}</p>`}</section>`;
+  }).join('')}
+    <p class="tiny muted spacc-cr">Written by ${authors.map((a) => (/\s/.test(a) ? esc(a) : '@' + esc(a))).join(', ') || 'HerpWatch reviewers'} · approved by the HerpWatch Admin${sources.length ? `<br>Sources: ${esc(sources.join('; '))}` : ''}</p></div>`;
+}
 function openSpecies(id) {
   if (!byId(id)) return;
   closeSheet();
@@ -2143,7 +2160,7 @@ async function renderSpeciesPage() {
           ? `<p class="small muted">${mine.length} record${mine.length > 1 ? 's' : ''} · first ${esc(fmtObsDate(mine[0]))}${mine.length > 1 ? ` · last ${esc(fmtObsDate(mine[mine.length - 1]))}` : ''}</p>${mine.slice(-4).reverse().map((o) => `<button class="myob" data-obs="${esc(o.id)}">${I('circle-check')}<span class="grow">${esc(fmtObsDate(o))}${o.count > 1 ? ' · ' + o.count : ''}<br><span class="tiny muted">${esc(o.location_name || regionName(o.island_code || o.district_code || o.state_code) || 'No place saved')}</span></span>${I('chevron-right')}</button>`).join('')}`
           : `<p class="small muted">You haven't recorded this species yet. You can log it with an exact date, a rough month or year, or no date at all.</p>`}</div>
         ${ownText ? `<p class="sp-desc">${esc(ownText)}</p>` : ''}
-        ${notes.map((n) => `<div class="rnote"><h4>${esc(SECT[n.section] || 'Description')}</h4><p>${esc(n.body)}</p>${n.sources ? `<p class="tiny muted">Sources: ${esc(n.sources)}</p>` : ''}<p class="tiny muted">Written by @${esc(n.author_name || 'reviewer')} · approved ${fmtDate(n.decided_at || n.created_at)}</p></div>`).join('')}
+        ${notesHtml(notes)}
         ${!ownText && !notes.length ? `<p class="muted small">No description yet. HerpWatch reviewers write the species descriptions; they appear here once approved.</p>` : ''}
         <div class="facts">${fact('Family', s.family)}${fact('Order', s.order)}${fact('Size', f?.size)}${fact('Habitat', f?.habitat)}${fact('Active', { day: 'By day', night: 'At night', dusk: 'Dusk and night', any: 'Day and night' }[f?.traits?.time])}${fact('IUCN', IUCN[s.iucn]?.name)}</div>
         ${f ? '' : packsRequired() ? unlockOffer(s.pack) : ''}
@@ -2156,7 +2173,7 @@ async function renderSpeciesPage() {
         <div class="seg3" id="sp-rt"><button data-r="an" class="${spPage.range !== 'world' ? 'on' : ''}">${esc(mapPack() === 'IN-AN' ? 'Andaman & Nicobar' : packName(mapPack()))}</button><button data-r="world" class="${spPage.range === 'world' ? 'on' : ''}">World</button></div>
         <div id="sp-map" class="minimap" style="height:320px"></div>
         <div class="legend" id="sp-leg"></div>
-        ${f?.distribution || s.distribution ? `<div class="kv"><h4>Distribution</h4><p>${esc(f?.distribution || s.distribution)}</p></div>` : ''}
+        ${(f?.distribution || s.distribution) && !notes.some((n) => n.section === 'distribution') ? `<div class="kv"><h4>Distribution</h4><p>${esc(f?.distribution || s.distribution)}</p></div>` : ''}
         ${f?.similar ? `<div class="kv"><h4>Similar species</h4><p>${esc(f.similar)}</p></div>` : ''}
         <h2 class="sp-h">References</h2>
         <div class="scroll refs">

@@ -115,7 +115,7 @@ export function MediaDialog({ species, onClose }: { species: Species; onClose: (
 
 /* ───────── reviewer-written descriptions (shown in the app once the Admin approves) ───────── */
 export interface SpeciesNote { id: string; species_id: string; author_id: string | null; author_name: string; section: string; body: string; sources: string; status: "pending" | "approved" | "rejected"; decision_note: string; created_at: string; decided_at: string | null }
-export const NOTE_SECTIONS: Record<string, string> = { description: "Description", identification: "Identification", habitat: "Habitat", behaviour: "Behaviour", distribution: "Distribution", similar: "Similar species", notes: "Notes" };
+export const NOTE_SECTIONS: Record<string, string> = { description: "Description", identification: "How to identify", habitat: "Habitat (where to look)", behaviour: "Behaviour", distribution: "Distribution", similar: "Similar species", notes: "Notes" };
 type NotesApi = { admin: { speciesNotes(status?: string | null): Promise<SpeciesNote[]>; addSpeciesNote(n: Partial<SpeciesNote>): Promise<SpeciesNote>; updateSpeciesNote(id: string, p: Partial<SpeciesNote>): Promise<void>; decideSpeciesNote(id: string, approve: boolean, note?: string): Promise<void>; deleteSpeciesNote(id: string): Promise<void> } };
 export function NotesDialog({ species, onClose }: { species: Species; onClose: () => void }) {
   const { hw, me, isAdmin } = useData();
@@ -123,6 +123,7 @@ export function NotesDialog({ species, onClose }: { species: Species; onClose: (
   const api = hw.api as unknown as NotesApi;
   const [items, setItems] = React.useState<SpeciesNote[] | null>(null);
   const [f, setF] = React.useState({ section: "description", body: "", sources: "" });
+  const [editing, setEditing] = React.useState<string | null>(null); const [draft, setDraft] = React.useState("");
   const load = React.useCallback(async () => { try { setItems((await api.admin.speciesNotes()).filter((n) => n.species_id === species.id)); } catch { setItems([]); } }, [api, species.id]);
   React.useEffect(() => { load(); }, [load]);
   return (
@@ -140,13 +141,17 @@ export function NotesDialog({ species, onClose }: { species: Species; onClose: (
         </div>
         {items === null ? <p className="text-sm text-muted-foreground">Loading…</p> : !items.length ? <p className="text-sm text-muted-foreground">No descriptions yet.</p> : (
           <div className="flex flex-col gap-3">
+            {isAdmin && items.filter((n) => n.status === "pending").length > 1 && <Button size="sm" variant="secondary" className="justify-self-start self-start" onClick={() => { const p = items.filter((n) => n.status === "pending"); if (confirm(`Approve all ${p.length} pending sections of this species? Read them first: they appear in the app at once.`)) act(async () => { for (const n of p) await api.admin.decideSpeciesNote(n.id, true); await load(); }, "Approved: now shown in the app"); }}>Approve all pending ({items.filter((n) => n.status === "pending").length})</Button>}
             {items.map((n) => (
               <div key={n.id} className="rounded-md border p-3">
-                <div className="flex flex-wrap items-center gap-2 text-xs"><Badge variant={n.status === "approved" ? "success" : n.status === "rejected" ? "destructive" : "secondary"}>{n.status}</Badge><b>{NOTE_SECTIONS[n.section] || n.section}</b><span className="text-muted-foreground">by @{n.author_name || "reviewer"}</span></div>
-                <p className="mt-2 whitespace-pre-wrap text-sm">{n.body}</p>
+                <div className="flex flex-wrap items-center gap-2 text-xs"><Badge variant={n.status === "approved" ? "success" : n.status === "rejected" ? "destructive" : "secondary"}>{n.status}</Badge><b>{NOTE_SECTIONS[n.section] || n.section}</b><span className="text-muted-foreground">by {/\s/.test(n.author_name) ? n.author_name : "@" + (n.author_name || "reviewer")}</span></div>
+                {editing === n.id
+                  ? <div className="mt-2 grid gap-2"><Textarea rows={6} maxLength={6000} value={draft} onChange={(e) => setDraft(e.target.value)} /><div className="flex gap-2"><Button size="sm" disabled={draft.trim().length < 20} onClick={() => act(async () => { await api.admin.updateSpeciesNote(n.id, { body: draft.trim() }); setEditing(null); await load(); }, "Saved")}>Save</Button><Button size="sm" variant="ghost" onClick={() => setEditing(null)}>Cancel</Button></div><p className="text-xs text-muted-foreground">One point per line for "How to identify" and "Similar species"; start a comparison with "vs Common name (Scientific name):".</p></div>
+                  : <p className="mt-2 whitespace-pre-wrap text-sm">{n.body}</p>}
                 {n.sources && <p className="mt-1 text-xs text-muted-foreground">Sources: {n.sources}</p>}
                 {n.decision_note && <p className="mt-1 text-xs">Admin: {n.decision_note}</p>}
                 <div className="mt-2 flex gap-2">
+                  {(isAdmin || (n.author_id === me.id && n.status === "pending")) && editing !== n.id && <Button size="sm" variant="outline" onClick={() => { setEditing(n.id); setDraft(n.body); }}>Edit</Button>}
                   {isAdmin && n.status !== "approved" && <Button size="sm" onClick={() => act(async () => { await api.admin.decideSpeciesNote(n.id, true); await load(); }, "Approved: now shown in the app")}>Approve</Button>}
                   {isAdmin && n.status === "pending" && <Button size="sm" variant="outline" onClick={() => { const why = prompt("Note to the reviewer (optional)") ?? ""; act(async () => { await api.admin.decideSpeciesNote(n.id, false, why); await load(); }, "Rejected"); }}>Reject</Button>}
                   {(isAdmin || (n.author_id === me.id && n.status === "pending")) && <Button size="sm" variant="ghost" className="text-destructive" onClick={() => { if (confirm("Delete this description?")) act(async () => { await api.admin.deleteSpeciesNote(n.id); await load(); }, "Deleted"); }}><Trash2 /></Button>}

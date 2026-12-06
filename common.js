@@ -210,8 +210,16 @@
   const redirectBase = () => location.href.split('#')[0].split('?')[0];
   async function loadProfile() {
     need();
-    const { data: { session } } = await sb.auth.getSession();
-    if (!session) return (_profile = null);
+    let session = null;
+    // offline with an expired token supabase keeps retrying the refresh, so don't wait for it forever
+    try { ({ data: { session } } = await Promise.race([sb.auth.getSession(), new Promise((_, no) => setTimeout(() => no(new Error('No connection (auth timed out)')), 4000))])); } catch {}
+    if (!session) {
+      // offline with an expired token: supabase cannot refresh it, but the user is still the one stored on this phone
+      const k = Object.keys(localStorage).find((x) => /^sb-.*-auth-token$/.test(x));
+      let u = null; try { u = k && JSON.parse(localStorage.getItem(k))?.user; } catch {}
+      const cached = u ? await durGet('hw_profile_' + u.id) : null;   // a stored session that could not be read or refreshed
+      return (_profile = cached ? { ...cached, offline: true } : null);
+    }
     let p;
     try { p = ok(await sb.from('profiles').select('*').eq('id', session.user.id).maybeSingle()); }
     catch (e) {
@@ -250,7 +258,7 @@
     'district_code', 'island_code', 'location_name', 'life_stage', 'sex', 'notes', 'photos', 'id_confidence', 'evidence', 'mortality', 'origin', 'habitat', 'microhabitat',
     'behaviour', 'activity', 'weather', 'temperature_c', 'privacy', 'date_precision'];
   // rough dates need database v10; an exact day is the server default, so it is only sent when it differs
-  const obsRow = (o) => { const r = pick(o, OBS_COLS); if (!r.date_precision || r.date_precision === 'day') delete r.date_precision; return r; };
+  const obsRow = (o) => { const r = pick(o, OBS_COLS); r.date_precision = r.date_precision || 'day'; return r; };   // always sent, so a rough date can be corrected to an exact day
   const SESSION_COLS = ['id', 'user_id', 'region_code', 'protocol', 'survey_type', 'title', 'status', 'started_at', 'ended_at', 'duration_min', 'paused_min', 'distance_km', 'observers',
     'complete', 'track', 'lat', 'lng', 'start_accuracy_m', 'start_elevation_m', 'end_lat', 'end_lng', 'location_name', 'state_code', 'district_code', 'island_code', 'weather', 'notes'];
   const pick = (o, cols) => Object.fromEntries(cols.filter((k) => o[k] !== undefined).map((k) => [k, o[k] === '' && /_code$/.test(k) ? null : o[k]]));
@@ -301,7 +309,10 @@
       return loadProfile();
     },
     onAuth(cb) { authListeners.add(cb); return () => authListeners.delete(cb); },
-    async signOut() { if (sb) await sb.auth.signOut(); _profile = null; },
+    async signOut() {
+      if (sb) { const r = await sb.auth.signOut().catch((e) => ({ error: e })); if (r?.error) await sb.auth.signOut({ scope: 'local' }).catch(() => {}); }   // offline: at least forget it on this phone
+      _profile = null;
+    },
     async updateProfile(patch) { const m = await me(); ok(await sb.from('profiles').update(pick(patch, ['full_name', 'phone', 'home_region'])).eq('id', m.id)); _profile = null; return loadProfile(); },
 
     // ── access (Admin = platform owner only) ──

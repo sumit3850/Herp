@@ -252,35 +252,44 @@ async function uploadPhotosOf(obs) {
 async function syncNow() {
   if (syncing || !S.me || S.me.guest) return paintSync();
   syncing = true; paintSync();
-  let o = outbox(), changed = false;
-  for (const item of [...o]) {
+  let changed = false;
+  // re-read the outbox around every step: records queued or edited while an upload runs must never be overwritten
+  for (const snap of outbox()) {
+    const same = (x) => x.kind === snap.kind && x.id === snap.id;
+    const item = outbox().find(same); if (!item) continue;
+    const mineNow = (x) => same(x) && x.queued_at === item.queued_at;
+    const persist = () => saveOutbox(outbox().map((x) => (mineNow(x) ? item : x)));
     try {
       if (item.kind === 'session') {
         const photos = [];
         for (const ob of item.observations) photos.push(...(await uploadPhotosOf(ob)));
-        o = o.map((x) => (x === item ? item : x)); saveOutbox(o);    // keep uploaded photo URLs if the next step fails
+        persist();    // keep uploaded photo URLs if the next step fails
         await api.saveSession({ session: item.session, observations: item.observations, removed: item.removed || [], points: item.points || [], photos });
       } else if (item.kind === 'obs') {
         const photos = await uploadPhotosOf(item.observation);
-        saveOutbox(o);
+        persist();
         await api.saveObservation({ observation: item.observation, photos });
       } else if (item.kind === 'rescue') await api.saveRescue(item.rescue);
       else if (item.kind === 'del_rescue') await api.deleteRescue(item.id);
       else if (item.kind === 'del_obs') await api.deleteObservation(item.id);
       else if (item.kind === 'del_session') await api.deleteSession(item.id);
+      saveOutbox(outbox().filter((x) => !mineNow(x))); changed = true;
+      const still = new Set(outbox().flatMap((x) => (x.kind === 'obs' ? [x.observation] : x.kind === 'session' ? x.observations : [])).flatMap((ob) => (ob._photos || []).map((p) => p.id)));
       const done = item.kind === 'session' ? item.observations : item.kind === 'obs' ? [item.observation] : [];
-      for (const ob of done) for (const p of ob._photos || []) U.photoStore.del(p.id);
-      o = o.filter((x) => x !== item); saveOutbox(o); changed = true;
+      for (const ob of done) for (const p of ob._photos || []) if (!still.has(p.id)) U.photoStore.del(p.id);
+      const lost = done.flatMap((ob) => (ob._photos || []).filter((p) => p.lost));
+      if (lost.length) toast(`${lost.length} photo${lost.length > 1 ? 's were' : ' was'} missing on this phone and could not be uploaded`, 6000);
     } catch (e) {
       console.warn('sync failed', e);
       if (HW.isNetError(e)) break;                                   // offline: retried automatically
-      item.error = e.message; saveOutbox(o);
+      item.error = e.message; persist();
       toast('Could not upload a record: ' + e.message, 6000);
       if (e.code === 'db_update_needed') break;
     }
   }
   syncing = false; paintSync();
   if (changed) { await loadMine(); if (['checklists', 'me', 'explore'].includes(S.view)) rerender(); }
+  if (changed && outbox().some((x) => !x.error)) setTimeout(syncNow, 800);   // queued while this run was busy
 }
 const isOnline = () => HW.net.ok && navigator.onLine !== false;
 function paintSync() {
@@ -434,7 +443,14 @@ function onSessionFix(f) {
   if (f && s.status === 'active' && !s.stopped && f.acc <= 60) {
     const p = [+f.lat.toFixed(6), +f.lng.toFixed(6)], prev = s.track[s.track.length - 1];
     const d = prev ? U.haversineKm(prev, p) * 1000 : 1e9;
-    if (!prev || (d >= 8 && d <= 3000)) {
+    const lastT = s.points.length ? new Date(s.points[s.points.length - 1].t).getTime() : 0;
+    const kmh = prev ? (d / 1000) / Math.max(1 / 3600, (f.t - lastT) / 3600000) : 0;
+    // a step must beat the fix's own error (no distance from GPS jitter while standing still);
+    // a long gap (screen off, a drive) is accepted when the speed is plausible, or after 3 consistent fixes
+    const far = prev && d > 3000;
+    if (far) s._far = kmh <= 130 ? 3 : (s._far || 0) + 1;
+    if (!prev || (d >= Math.max(8, f.acc * 0.75) && (!far || s._far >= 3))) {
+      s._far = 0;
       s.track.push(p);
       s.points.push({ t: new Date(f.t).toISOString(), lat: p[0], lng: p[1], accuracy_m: Math.round(f.acc), elevation_m: elev(f) });
       saveSES(s, s.points.length % 10 === 0);
@@ -767,7 +783,7 @@ function renderReview() {
     if (!confirm(`Delete this checklist and its ${s.observations.length} species? This cannot be undone.`)) return;
     for (const o of s.observations) for (const p of o._photos || []) U.photoStore.del(p.id);
     U.durSet('hw_session', null); Geo.stop(onSessionFix); toast('Checklist deleted'); renderSubmit();
-    if (isOnline() && S.me && !S.me.guest) api.deleteSession(s.id).catch(() => {});   // it may have been shown to friends as an active trip
+    if (S.me && !S.me.guest) queue({ kind: 'del_session', id: s.id });   // queued, so it also goes when offline (friends may have seen it as an active trip)
   };
   $('rv-go').onclick = async () => {
     const x = SES();
@@ -918,8 +934,8 @@ async function renderMe() {
   const all = allMyObs().filter((o) => o.species_id && o.review_status !== 'rejected');
   const region = PACK(), inPack = all.filter((o) => obsInRegion(o, region));
   const nSp = new Set(inPack.map((o) => o.species_id)).size, nCk = allMySessions().filter((s) => obsInRegion(s, region) || !s.state_code).length;
-  const md = new Date().toISOString().slice(5, 10), mon = new Date().toISOString().slice(5, 7), years = {};
-  for (const o of inPack) { const y = o.observed_at.slice(0, 4), Y = (years[y] ||= { ytd: new Set(), all: new Set(), mon: new Set(), monAll: new Set() }); Y.all.add(o.species_id); if (o.observed_at.slice(5, 10) <= md) Y.ytd.add(o.species_id); if (o.observed_at.slice(5, 7) === mon) { Y.monAll.add(o.species_id); if (o.observed_at.slice(8, 10) <= md.slice(3)) Y.mon.add(o.species_id); } }
+  const md = ymd(new Date()).slice(5, 10), mon = md.slice(0, 2), years = {};
+  for (const o of inPack) { if (precOf(o) === 'none') continue; const L = ymd(o.observed_at), rough = precOf(o) !== 'day'; const y = L.slice(0, 4), Y = (years[y] ||= { ytd: new Set(), all: new Set(), mon: new Set(), monAll: new Set() }); Y.all.add(o.species_id); if (rough) continue; if (L.slice(5, 10) <= md) Y.ytd.add(o.species_id); if (L.slice(5, 7) === mon) { Y.monAll.add(o.species_id); if (L.slice(8, 10) <= md.slice(3)) Y.mon.add(o.species_id); } }
   const ys = Object.keys(years).sort().reverse(), cur = String(new Date().getFullYear());
   if (!years[cur]) ys.unshift(cur);
   const bars = (key, keyAll) => { const mx = Math.max(1, ...ys.map((y) => years[y]?.[keyAll].size || 0)); return ys.slice(0, 6).map((y) => { const a = years[y]?.[key].size || 0, b = years[y]?.[keyAll].size || 0; return `<div class="yb ${y === cur ? 'cur' : ''}"><b>${y}</b><span class="n">${a}</span><span class="track"><i class="full" style="width:${(b / mx) * 100}%"></i><i style="width:${(a / mx) * 100}%"></i></span><span class="t">${y === cur ? '' : b}</span></div>`; }).join(''); };
@@ -965,7 +981,7 @@ async function renderMe() {
   $('me-pw') && ($('me-pw').onclick = askNewPassword);
   $('me-out') && ($('me-out').onclick = async () => {
     if ((outbox().length || SES()) && !confirm('Some checklists are not uploaded yet. They stay on this phone and upload after you sign in again. Sign out?')) return;
-    await api.signOut(); S.me = null; liveOff?.(); show('auth'); paintAuthHints();
+    await api.signOut(); S.me = null; Object.assign(HOME, { friends: null, trips: [] }); liveOff?.(); show('auth'); paintAuthHints();
   });
   $('me-rev') && ($('me-rev').onclick = () => {
     openSheet(`<h2>Apply to be a reviewer</h2><p class="small muted" style="margin:4px 0 10px">Reviewers verify records and help keep the packs accurate. The Admin decides.</p>
@@ -1019,14 +1035,14 @@ function myStats() {
   const km = ses.reduce((s, x) => s + (+x.distance_km || 0), 0);
   const months = [];
   const now = new Date();
-  for (let i = 11; i >= 0; i--) { const d = new Date(now.getFullYear(), now.getMonth() - i, 1); months.push({ key: d.toISOString().slice(0, 7), label: d.toLocaleString('en', { month: 'narrow' }), n: 0 }); }
-  for (const o of obs) { const m = months.find((x) => x.key === String(o.observed_at).slice(0, 7)); if (m) m.n += +o.count || 1; }
+  for (let i = 11; i >= 0; i--) { const d = new Date(now.getFullYear(), now.getMonth() - i, 1); months.push({ key: ymd(d).slice(0, 7), label: d.toLocaleString('en', { month: 'narrow' }), n: 0 }); }
+  for (const o of obs) { if (['year', 'none'].includes(precOf(o))) continue; const m = months.find((x) => x.key === ymd(o.observed_at).slice(0, 7)); if (m) m.n += +o.count || 1; }
   const byGroup = {};
   for (const o of obs) { const g = byId(o.species_id)?.group || 'other'; byGroup[g] = (byGroup[g] || 0) + 1; }
-  const md = new Date().toISOString().slice(5, 10), years = {};
+  const md = ymd(new Date()).slice(5, 10), years = {};
   for (const o of obs) {
-    if (!o.species_id) continue;
-    const y = String(o.observed_at).slice(0, 4), d = String(o.observed_at).slice(5, 10);
+    if (!o.species_id || precOf(o) === 'none') continue;
+    const L = ymd(o.observed_at), y = L.slice(0, 4), d = precOf(o) === 'day' ? L.slice(5, 10) : '99';
     const Y = (years[y] ||= { ytd: new Set(), all: new Set() });
     Y.all.add(o.species_id); if (d <= md) Y.ytd.add(o.species_id);
   }
@@ -1316,7 +1332,8 @@ async function openObservation(opts = {}) {
     $('o-photos').innerHTML = parts.join('') + `<label class="add" for="photo-in" title="Add photos">${I('camera')}</label>`;
   };
   paintPhotos();
-  $('o-photos').onclick = (e) => { const b = e.target.closest('[data-rm]'); if (b) { o._photos = o._photos.filter((p) => p.id !== b.dataset.rm); U.photoStore.del(b.dataset.rm); paintPhotos(); } };
+  const rmBlobs = [];   // deleted from the phone only when the change is saved
+  $('o-photos').onclick = (e) => { const b = e.target.closest('[data-rm]'); if (b) { o._photos = o._photos.filter((p) => p.id !== b.dataset.rm); rmBlobs.push(b.dataset.rm); paintPhotos(); } };
   $('o-photos').onchange = (e) => { const s = e.target.closest('[data-feat]'); if (s) { const p = o._photos.find((x) => x.id === s.dataset.feat); if (p) p.feature = s.value; } };
   $('photo-in').value = '';
   $('photo-in').onchange = async (e) => {
@@ -1353,6 +1370,7 @@ async function openObservation(opts = {}) {
     }
     if (!o.region_code) o.region_code = o.state_code || null;
     const clean = cleanObs(o);
+    rmBlobs.forEach((id) => U.photoStore.del(id));
     if (ses) {
       const x = SES(); if (!x) { closeSheet(); return toast('The session has ended'); }
       const i = x.observations.findIndex((y) => y.id === clean.id);
@@ -1464,7 +1482,7 @@ function exportRows(list) {
     const s = byId(o.species_id), d = new Date(o.observed_at);
     const orig = o.original_species_id ? (byId(o.original_species_id)?.sci || o.original_species_id) : o.original_species_text || '';
     return {
-      observation_id: o.id, date: d.toISOString().slice(0, 10), time: d.toTimeString().slice(0, 5), common_name: s?.common || '', scientific_name: s?.sci || '', family: s?.family || '', order: s?.order || '',
+      observation_id: o.id, date: { none: '', year: ymd(d).slice(0, 4), month: ymd(d).slice(0, 7) }[precOf(o)] ?? ymd(d), date_precision: precOf(o), time: precOf(o) === 'day' ? d.toTimeString().slice(0, 5) : '', common_name: s?.common || '', scientific_name: s?.sci || '', family: s?.family || '', order: s?.order || '',
       species_text: o.species_text || '', original_identification: orig && orig !== (s?.sci || o.species_text) ? orig : '', count: o.count, sex: o.sex || '', life_stage: o.life_stage || '',
       evidence: EVIDENCE[o.evidence] || '', condition: MORTALITY[o.mortality || ''], origin: ORIGIN[o.origin] || '', id_confidence: o.id_confidence || '', latitude: o.lat ?? '', longitude: o.lng ?? '',
       accuracy_m: o.accuracy_m ?? '', elevation_m: o.elevation_m ?? '', location: o.location_name || '', state: regionName(o.state_code), district: regionName(o.district_code), island: regionName(o.island_code),
@@ -1508,7 +1526,7 @@ function seenMaps() {
 const TOP = { period: 'all', group: '' };
 async function renderTop() {
   const el = $('ex-top'), reg = regionOf(S.region);
-  const from = TOP.period === 'year' ? `${new Date().getFullYear()}-01-01` : TOP.period === 'month' ? new Date().toISOString().slice(0, 7) + '-01' : null;
+  const from = TOP.period === 'year' ? `${new Date().getFullYear()}-01-01` : TOP.period === 'month' ? ymd(new Date()).slice(0, 7) + '-01' : null;
   el.innerHTML = `<h2>Top herpers</h2><p class="small muted">Ranked by distinct species recorded; number of records breaks ties. Private and rejected records don’t count.</p>
     <div class="pillseg" style="margin-top:10px">${[['all', 'All time'], ['year', 'This year'], ['month', 'This month']].map(([k, l]) => `<button data-p="${k}" class="${TOP.period === k ? 'on' : ''}">${l}</button>`).join('')}</div>
     <div class="filters" style="grid-template-columns:1fr;margin-top:8px"><select id="tp-grp"><option value="">All herps</option>${Object.entries(GROUPS).map(([k, l]) => `<option value="${k}" ${TOP.group === k ? 'selected' : ''}>${l}</option>`).join('')}</select></div>
@@ -1572,7 +1590,7 @@ async function paintExMap() {
     for (const o of allMyObs()) {
       if (o.lat == null || pubIds.has(o.id) || !obsInRegion(o, S.region) && S.region !== 'IN') continue;
       const s = byId(o.species_id);
-      if ((EX.species && o.species_id !== EX.species) || (EX.family && s?.family !== EX.family) || (EX.status && o.review_status !== EX.status) || (EX.from && o.observed_at < EX.from) || (EX.to && o.observed_at.slice(0, 10) > EX.to)) continue;
+      if ((EX.species && o.species_id !== EX.species) || (EX.family && s?.family !== EX.family) || (EX.status && o.review_status !== EX.status) || (EX.from && ymd(o.observed_at) < EX.from) || (EX.to && ymd(o.observed_at) > EX.to)) continue;
       groups.add(s?.group);
       add(o.lat, o.lng, GROUP_COLOR[s?.group] || '#555', `<b>${esc(spName(o))}</b> (yours)<br>${fmtDT(o.observed_at)}<br>${o._pending ? 'Not uploaded' : esc(STATUSES[o.review_status]?.label || '')}`);
     }
@@ -1908,6 +1926,7 @@ function applyTheme() { document.documentElement.classList.toggle('nightred', !!
 
 
 // ═════════════════════════ dates: an exact day, a month, a year, or not known ═════════════════════════
+const ymd = (x) => { const d = new Date(x); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };   // local date, not UTC (India is UTC+5:30)
 const MONTHS_LONG = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 const precOf = (o) => o.date_precision || 'day';
 function fmtObsDate(o) {
@@ -2182,7 +2201,7 @@ function renderLife() {
   if (!renderLife._w) { renderLife._w = true; loadWishes().then(() => S.view === 'life' && renderLife()); }
 }
 function openLifeRefine() {
-  const years = [...new Set(allMyObs().filter((o) => o.species_id && precOf(o) !== 'none').map((o) => String(o.observed_at).slice(0, 4)))].sort().reverse();
+  const years = [...new Set(allMyObs().filter((o) => o.species_id && precOf(o) !== 'none').map((o) => ymd(o.observed_at).slice(0, 4)))].sort().reverse();
   const opt = (k, list) => list.map(([v, l]) => `<button type="button" data-k="${k}" data-v="${esc(v)}" class="${String(LIFE[k]) === String(v) ? 'on' : ''}">${esc(l)}</button>`).join('');
   openSheet(`<h2>Refine life list</h2>
     <div class="rf"><label>Region</label><select id="lr-reg">${regionOptions(LIFE.region, { blank: 'Everywhere' })}</select></div>
@@ -2309,7 +2328,8 @@ function renderPackList() {
   document.querySelectorAll('[data-ic]').forEach((el) => (el.innerHTML = I(el.dataset.ic)));
   document.querySelectorAll('.iconbtn[data-install]').forEach((el) => (el.innerHTML = I('download')));
   await Promise.all(['hw_session', 'hw_outbox'].map((k) => U.durGet(k)));   // re-seed localStorage if the browser cleared it
-  await loadCatalog();
+  // with a cached catalogue don't wait for the network (offline with an expired token every request waits for a refresh that cannot happen)
+  await (U.lsGet('hw_cat', null) ? Promise.race([loadCatalog(), new Promise((ok) => setTimeout(ok, 3000))]) : loadCatalog());
   $('up-region').innerHTML = regionOptions(S.me?.home_region || S.region, { kinds: ['country', 'state', 'ut'] });
   if (SES()) Geo.start(onSessionFix);                      // a session survives app restarts: keep tracking
   try { S.me = await api.session(); } catch { S.me = null; }

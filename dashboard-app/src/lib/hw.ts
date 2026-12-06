@@ -32,6 +32,8 @@ export interface Sighting {
   habitat?: string; microhabitat?: string; behaviour?: string; activity?: string; weather?: string; temperature_c?: number | null; elevation_m?: number | null; accuracy_m?: number | null;
   location_name?: string; state_code?: string | null; district_code?: string | null; island_code?: string | null; privacy?: string; duplicate_of?: string | null; full_name?: string;
   photo_rows?: { id: string; url: string; feature?: string; taken_at?: string | null }[]; reviews?: ObservationReview[];
+  /** database v12: first of two verifications (sensitive / threatened species) */
+  first_verified_by?: string | null; first_verified_at?: string | null; original_scientific_name?: string | null; taxonomy_version?: string | null;
 }
 export interface ObservationReview { id: number; sighting_id: string; reviewer_id: string | null; reviewer_name: string; action: ReviewAction; from_species_id: string | null; to_species_id: string | null; status_after: string | null; comment: string; created_at: string }
 export interface ReviewerSubmission { id: string; submitted_by: string; user_id?: string; username?: string; full_name?: string; kind: "new_species" | "species_update" | "regional_checklist" | "checklist_change" | "reference_photo"; region_code: string | null; species_id: string | null; payload: Record<string, unknown>; note: string; refs: string; status: "pending" | "approved" | "rejected"; decided_by?: string | null; decided_at?: string | null; decision_note?: string; created_at: string }
@@ -85,6 +87,12 @@ export interface RoadkillReport {
   hotspots: { lat: number; lng: number; kills: number; records: number; species: number; first_at: string; last_at: string; top: string[] | null }[];
   points: { id: string; lat: number; lng: number; species_id: string | null; name: string; group: string; count: number; observed_at: string; on_survey: boolean; source: string }[] | null;
 }
+/* ── database v12: data publishing, review flags, taxonomy ── */
+export type ReviewFlag = "not_on_checklist" | "outside_months" | "high_count" | "rare_no_photo" | "far_from_region" | "bad_date";
+export type DwcRow = Record<string, string | number | null>;
+export interface SensitivityRow { id: string; common_name: string; scientific_name: string; iucn: string; trade_risk: boolean; sensitive_override: boolean | null; sensitive: boolean; reason: string; two_reviewers: boolean }
+export interface SpeciesSynonym { id: number; synonym: string; species_id: string; source: string; valid_from: string | null; note: string; created_by: string | null; created_at: string }
+export interface RetaxonResult { mode: "merge" | "split"; from: string; to: string; region: string | null; observations: number; roadkill_records: number; rescues: number; checklist_entries: number; synonym_added: boolean }
 export interface PackInfo { code: string; name: string; kind: string; parent: string | null; species: number; updated_at: string | null; note: string }
 
 export interface HWApi {
@@ -158,6 +166,16 @@ export interface HWApi {
     accessRequests(): Promise<(AccessRequest & { username?: string; full_name?: string })[]>;
     decideAccess(id: string, approve: boolean): Promise<void>;
     setFeedbackStatus(id: string, status: string): Promise<void>;
+    dwcOccurrences(f: { pack?: string | null; includePending?: boolean; from?: string | null; to?: string | null }): Promise<DwcRow[]>;
+    dwcEvents(f: { pack?: string | null; from?: string | null; to?: string | null }): Promise<DwcRow[]>;
+    reviewFlags(status?: string | null, region?: string | null): Promise<Record<string, ReviewFlag[]>>;
+    sightingFlags(id: string): Promise<ReviewFlag[]>;
+    speciesSensitivity(): Promise<SensitivityRow[]>;
+    setSpeciesSensitivity(id: string, tradeRisk: boolean, override: boolean | null): Promise<unknown>;
+    synonyms(): Promise<SpeciesSynonym[]>;
+    addSynonym(s: { synonym: string; species_id: string; source?: string; valid_from?: string | null; note?: string }): Promise<SpeciesSynonym>;
+    deleteSynonym(id: number): Promise<void>;
+    retaxon(from: string, to: string, mode: "merge" | "split", region?: string | null, note?: string, addSynonym?: boolean): Promise<RetaxonResult>;
   };
 }
 

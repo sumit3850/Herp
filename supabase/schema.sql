@@ -2023,3 +2023,764 @@ begin
     execute format('create trigger guard_staff_edit before update on public.%I for each row execute function public.guard_staff_edit()', t);
   end loop;
 end $$;
+
+-- ═════════════════════════════════════════════════════════════════════════
+-- v12: data publishing (Darwin Core / GBIF), review auto-flags, two-reviewer
+--      agreement, the sensitive-species policy, taxonomy name changes
+--
+--   • platform settings the Admin can now actually save ("settings: admin write")
+--   • profiles.data_license: CC0 | CC-BY (default) | CC-BY-NC, chosen by each recorder,
+--     used for their records in the Darwin Core export
+--   • sensitive species: species.sensitive is now maintained by the database:
+--       sensitive = sensitive_override  (Admin's choice: true = always, false = never)
+--                   else IUCN CR/EN/VU or trade_risk
+--     Ticking / unticking "sensitive" in the dashboard stores an override (Admin only).
+--     Public coordinates of sensitive species are always generalised to 0.1° (≈11 km)
+--     and, with the setting sensitive_embargo_days > 0, their records stay off every
+--     public page until that many days after the observation date.
+--   • dwc_occurrences / dwc_events: Darwin Core rows for GBIF (reviewers and the Admin)
+--   • review_flags / sighting_flags: automatic checks for the review queue
+--   • two-reviewer agreement (setting two_reviewer_rule) for sensitive / threatened species
+--   • species_synonyms, resolve_species_name, admin_retaxon (merge / split), and the
+--     name each record was first identified as (original_scientific_name, taxonomy_version)
+-- ═════════════════════════════════════════════════════════════════════════
+
+-- settings --------------------------------------------------------------------------------
+insert into public.platform_settings (key, value) values
+  ('sensitive_embargo_days', '0'),                                         -- 0 = no embargo
+  ('two_reviewer_rule', '{"enabled": true, "sensitive": true, "iucn": ["CR","EN","VU"], "species": []}'),
+  ('flag_far_km', '60'),                                                   -- review flag: km from the nearest island / district centre
+  ('taxonomy_version', '""')                                               -- stamped on new records when the pack has no note
+on conflict (key) do nothing;
+drop policy if exists "settings: admin write" on public.platform_settings;
+create policy "settings: admin write" on public.platform_settings for all using (public.is_admin()) with check (public.is_admin());
+
+-- an integer setting (number or numeric string), with a default
+create or replace function public.hw_setting_int(p_key text, p_default int) returns int
+language sql stable security definer set search_path = public as $$
+  select coalesce((select case when jsonb_typeof(value) = 'number' then floor((value #>> '{}')::numeric)::int
+                               when jsonb_typeof(value) = 'string' and value #>> '{}' ~ '^-?[0-9]+$' then (value #>> '{}')::int end
+                   from public.platform_settings where key = p_key), p_default);
+$$;
+
+-- licence chosen by each recorder for their records ------------------------------------------
+alter table public.profiles add column if not exists data_license text not null default 'CC-BY';
+do $$ begin
+  if not exists (select 1 from pg_constraint where conname = 'profiles_data_license_ok') then
+    alter table public.profiles add constraint profiles_data_license_ok check (data_license in ('CC0', 'CC-BY', 'CC-BY-NC'));
+  end if;
+end $$;
+create or replace function public.hw_license_uri(p text) returns text
+language sql immutable as $$
+  select case p when 'CC0' then 'http://creativecommons.org/publicdomain/zero/1.0/legalcode'
+                when 'CC-BY-NC' then 'http://creativecommons.org/licenses/by-nc/4.0/legalcode'
+                else 'http://creativecommons.org/licenses/by/4.0/legalcode' end;
+$$;
+
+-- sensitive species policy ------------------------------------------------------------------
+alter table public.species add column if not exists trade_risk boolean not null default false;   -- collected for the pet trade
+alter table public.species add column if not exists sensitive_override boolean;                    -- null = automatic
+create or replace function public.hw_auto_sensitive(p_iucn text, p_trade boolean) returns boolean
+language sql immutable as $$ select coalesce(p_iucn, '') in ('CR', 'EN', 'VU') or coalesce(p_trade, false); $$;
+
+create or replace function public.species_sensitivity() returns trigger
+language plpgsql set search_path = public as $$
+declare auto boolean := public.hw_auto_sensitive(new.iucn, new.trade_risk);
+begin
+  if tg_op = 'INSERT' then
+    -- a species added as sensitive although no rule makes it so: keep that as the Admin's choice
+    if coalesce(new.sensitive, false) and not auto and new.sensitive_override is null then new.sensitive_override := true; end if;
+  elsif new.sensitive is distinct from old.sensitive and new.sensitive_override is not distinct from old.sensitive_override
+        and new.sensitive is distinct from coalesce(new.sensitive_override, auto) then
+    -- "sensitive" was ticked / unticked: that is an override (or back to automatic when it agrees with the rule)
+    new.sensitive_override := case when new.sensitive = auto then null else new.sensitive end;
+  end if;
+  new.sensitive := coalesce(new.sensitive_override, auto);
+  return new;
+end $$;
+drop trigger if exists species_sensitivity on public.species;
+create trigger species_sensitivity before insert or update on public.species for each row execute function public.species_sensitivity();
+
+-- only the Admin overrides sensitivity (reviewers may still update the IUCN status: sensitivity follows it)
+create or replace function public.guard_species_update() returns trigger
+language plpgsql security definer set search_path = public as $$
+begin
+  if not public.is_admin() and auth.uid() is not null and
+     (new.id, new.pack_id, new.common_name, new.scientific_name, new.family, new.genus, new.order_name, new.taxon_group, new.authority, new.published)
+     is distinct from (old.id, old.pack_id, old.common_name, old.scientific_name, old.family, old.genus, old.order_name, old.taxon_group, old.authority, old.published) then
+    raise exception 'Names and taxonomy are changed by the Admin: send a taxonomy correction instead.' using errcode = '42501';
+  end if;
+  if not public.is_admin() and auth.uid() is not null and
+     (new.sensitive, new.sensitive_override, new.trade_risk) is distinct from (old.sensitive, old.sensitive_override, old.trade_risk) then
+    raise exception 'Only the Admin changes whether a species is sensitive.' using errcode = '42501';
+  end if;
+  return new;
+end $$;
+
+-- existing catalogue: species marked sensitive by hand keep it; the rule fills in the rest
+update public.species set sensitive_override = true
+ where sensitive and sensitive_override is null and not public.hw_auto_sensitive(iucn, trade_risk);
+update public.species set sensitive = coalesce(sensitive_override, public.hw_auto_sensitive(iucn, trade_risk))
+ where sensitive is distinct from coalesce(sensitive_override, public.hw_auto_sensitive(iucn, trade_risk));
+
+-- public precision for sensitive species: never finer than 0.1°
+create or replace function public.hw_blur_decimals() returns int
+language sql stable security definer set search_path = public as $$
+  select least(greatest(public.hw_setting_int('sensitive_blur_decimals', 1), 0), 1);
+$$;
+-- embargo: a sensitive species' record stays off public pages for N days after it was observed
+create or replace function public.hw_embargoed(p_sensitive boolean, p_observed timestamptz) returns boolean
+language sql stable security definer set search_path = public as $$
+  select coalesce(p_sensitive, false) and public.hw_setting_int('sensitive_embargo_days', 0) > 0
+     and p_observed > now() - make_interval(days => public.hw_setting_int('sensitive_embargo_days', 0));
+$$;
+
+-- every public RPC that returns coordinates uses the same coarsening + embargo
+create or replace function public.public_points() returns table(kind text, species_id text, pack text, iucn text, lat double precision, lng double precision, month text)
+language sql security definer stable set search_path = public as $$
+  select 'sighting', x.species_id, sp.pack_id, sp.iucn,
+         round(x.lat::numeric, case when coalesce(sp.sensitive, false) then public.hw_blur_decimals() else 2 end)::float8,
+         round(x.lng::numeric, case when coalesce(sp.sensitive, false) then public.hw_blur_decimals() else 2 end)::float8,
+         to_char(x.observed_at,'YYYY-MM')
+  from public.sightings x left join public.species sp on sp.id = x.species_id
+  where x.review_status <> 'rejected' and x.privacy = 'public' and x.lat is not null and x.date_precision in ('day','month')
+    and not public.hw_embargoed(sp.sensitive, x.observed_at)
+  union all
+  select 'roadkill', x.species_id, coalesce(sp.pack_id, x.pack), sp.iucn,
+         round(x.lat::numeric, case when coalesce(sp.sensitive, false) then public.hw_blur_decimals() else 2 end)::float8,
+         round(x.lng::numeric, case when coalesce(sp.sensitive, false) then public.hw_blur_decimals() else 2 end)::float8,
+         to_char(x.observed_at,'YYYY-MM')
+  from public.roadkill_records x left join public.species sp on sp.id = x.species_id
+  where x.lat is not null and not public.hw_embargoed(sp.sensitive, x.observed_at);
+$$;
+grant execute on function public.public_points() to anon, authenticated;
+
+create or replace function public.public_observations(p_species text default null, p_family text default null, p_from date default null, p_to date default null,
+                                                      p_region text default null, p_status text default null, p_limit int default 3000)
+returns table(id uuid, species_id text, common_name text, scientific_name text, family text, taxon_group text, count int, observed_at timestamptz,
+              lat double precision, lng double precision, precise boolean, location_name text, state_code text, district_code text, island_code text,
+              habitat text, microhabitat text, notes text, review_status text, photo text, observer text, evidence text)
+language sql security definer stable set search_path = public as $$
+  select x.id, x.species_id, sp.common_name, sp.scientific_name, sp.family, sp.taxon_group, x.count, x.observed_at,
+         case when coalesce(sp.sensitive, false) then round(x.lat::numeric, public.hw_blur_decimals())::float8 else x.lat end,
+         case when coalesce(sp.sensitive, false) then round(x.lng::numeric, public.hw_blur_decimals())::float8 else x.lng end,
+         not coalesce(sp.sensitive, false),
+         case when coalesce(sp.sensitive, false) then '' else x.location_name end,
+         x.state_code, x.district_code, x.island_code,
+         x.habitat, x.microhabitat, case when coalesce(sp.sensitive, false) then '' else x.notes end, x.review_status,
+         coalesce((select p.url from public.photos p where p.sighting_id = x.id order by p.created_at limit 1), x.photos->>0),
+         (select pr.username from public.profiles pr where pr.id = x.user_id), x.evidence
+  from public.sightings x left join public.species sp on sp.id = x.species_id
+  where x.privacy = 'public' and x.review_status <> 'rejected' and x.lat is not null and x.date_precision in ('day','month')
+    and not public.hw_embargoed(sp.sensitive, x.observed_at)
+    and (p_species is null or x.species_id = p_species)
+    and (p_family is null or sp.family = p_family)
+    and (p_from is null or x.observed_at >= p_from) and (p_to is null or x.observed_at < p_to + 1)
+    and (p_region is null or p_region in (x.region_code, x.state_code, x.district_code, x.island_code))
+    and (p_status is null or x.review_status = p_status)
+  order by x.observed_at desc
+  limit least(coalesce(p_limit, 3000), 5000);
+$$;
+grant execute on function public.public_observations(text, text, date, date, text, text, int) to anon, authenticated;
+
+-- friends' latest records respect the embargo too (they never carry a point or place name)
+create or replace function public.friends_latest(p_limit int default 40)
+returns table(id uuid, species_id text, species_text text, common_name text, scientific_name text, observed_at timestamptz, date_precision text,
+              place text, username text, lifer boolean, photo text)
+language sql security definer stable set search_path = public as $$
+  select x.id, x.species_id, case when x.species_id is null then x.species_text else '' end, sp.common_name, sp.scientific_name, x.observed_at, x.date_precision,
+         coalesce((select r.name from public.regions r where r.code = coalesce(x.island_code, x.district_code, x.state_code, x.region_code)), ''),
+         p.username,
+         x.species_id is not null and not exists(select 1 from public.sightings y where y.user_id = x.user_id and y.species_id = x.species_id
+                                                  and y.review_status <> 'rejected' and (y.observed_at, y.id) < (x.observed_at, x.id)),
+         coalesce((select ph.url from public.photos ph where ph.sighting_id = x.id order by ph.created_at limit 1), x.photos->>0)
+  from public.follows f
+  join public.sightings x on x.user_id = f.followee
+  join public.profiles p on p.id = f.followee
+  left join public.species sp on sp.id = x.species_id
+  where f.follower = auth.uid() and x.privacy = 'public' and x.review_status <> 'rejected'
+    and not public.hw_embargoed(sp.sensitive, x.observed_at)
+  order by x.observed_at desc, x.created_at desc
+  limit least(greatest(coalesce(p_limit, 40), 1), 200);
+$$;
+revoke all on function public.friends_latest(int) from public, anon;
+grant execute on function public.friends_latest(int) to authenticated;
+
+-- the name a record was first identified as, and the checklist / taxonomy it followed ---------
+alter table public.sightings add column if not exists original_scientific_name text;
+alter table public.sightings add column if not exists taxonomy_version text;
+create or replace function public.keep_original_name() returns trigger
+language plpgsql security definer set search_path = public as $$
+begin
+  if tg_op = 'INSERT' then
+    if auth.uid() is not null or new.original_scientific_name is null then
+      new.original_scientific_name := coalesce((select s.scientific_name from public.species s where s.id = new.species_id), nullif(trim(coalesce(new.species_text, '')), ''));
+    end if;
+    if auth.uid() is not null or new.taxonomy_version is null then
+      new.taxonomy_version := coalesce(
+        (select nullif(r.pack_note, '') from public.regions r where r.code = coalesce(new.state_code, new.region_code)),
+        nullif(public.setting('taxonomy_version') #>> '{}', ''));
+    end if;
+  else
+    -- immutable once stored (the SQL editor may fill it in for old records)
+    if old.original_scientific_name is not null or auth.uid() is not null then new.original_scientific_name := old.original_scientific_name; end if;
+    if old.taxonomy_version is not null or auth.uid() is not null then new.taxonomy_version := old.taxonomy_version; end if;
+  end if;
+  return new;
+end $$;
+drop trigger if exists keep_original_name on public.sightings;
+create trigger keep_original_name before insert or update on public.sightings for each row execute function public.keep_original_name();
+update public.sightings x set original_scientific_name = coalesce(
+    (select s.scientific_name from public.species s where s.id = coalesce(x.original_species_id, x.species_id)),
+    nullif(trim(coalesce(x.original_species_text, '')), ''), nullif(trim(coalesce(x.species_text, '')), ''), '?')
+ where x.original_scientific_name is null;
+
+-- synonyms (names used by GBIF, older literature, misspellings) ---------------------------------
+create table if not exists public.species_synonyms (
+  id          bigserial primary key,
+  synonym     text not null check (length(trim(synonym)) between 3 and 200),
+  species_id  text not null references public.species(id) on delete cascade,
+  source      text not null default '' check (length(source) <= 300),   -- e.g. GBIF Backbone Taxonomy, Reptile Database
+  valid_from  date,                                                      -- when the current name replaced it
+  note        text not null default '' check (length(note) <= 2000),
+  created_by  uuid references auth.users(id) on delete set null,
+  created_at  timestamptz not null default now()
+);
+create unique index if not exists species_synonyms_uq on public.species_synonyms (lower(trim(synonym)), species_id);
+create index if not exists species_synonyms_sp_idx on public.species_synonyms (species_id);
+alter table public.species_synonyms enable row level security;
+drop policy if exists "synonyms: read" on public.species_synonyms;
+create policy "synonyms: read" on public.species_synonyms for select using (true);
+drop policy if exists "synonyms: admin write" on public.species_synonyms;
+create policy "synonyms: admin write" on public.species_synonyms for all using (public.is_admin()) with check (public.is_admin());
+grant select on public.species_synonyms to anon, authenticated;
+grant insert, update, delete on public.species_synonyms to authenticated;
+grant usage on sequence public.species_synonyms_id_seq to authenticated;
+drop trigger if exists audit_change on public.species_synonyms;
+create trigger audit_change after insert or update or delete on public.species_synonyms for each row execute function public.audit_change();
+
+-- a typed name → the catalogue species (scientific name, common name, or a synonym)
+create or replace function public.resolve_species_name(p_name text)
+returns table(species_id text, scientific_name text, common_name text, matched_by text)
+language sql stable security definer set search_path = public as $$
+  with n as (select lower(regexp_replace(trim(coalesce(p_name, '')), '\s+', ' ', 'g')) v)
+  select * from (
+    select s.id, s.scientific_name, s.common_name, 'scientific name'::text from public.species s, n where s.published and lower(s.scientific_name) = n.v
+    union all
+    select s.id, s.scientific_name, s.common_name, 'common name' from public.species s, n where s.published and lower(s.common_name) = n.v
+    union all
+    select s.id, s.scientific_name, s.common_name, 'synonym: ' || y.synonym from public.species_synonyms y join public.species s on s.id = y.species_id, n
+     where s.published and lower(trim(y.synonym)) = n.v) q
+  limit 5;
+$$;
+grant execute on function public.resolve_species_name(text) to anon, authenticated;
+
+-- review history: taxonomy changes get their own entry --------------------------------------------
+do $$ begin
+  alter table public.observation_reviews drop constraint if exists observation_reviews_action_check;
+  if not exists (select 1 from pg_constraint where conname = 'observation_reviews_action_ok') then
+    alter table public.observation_reviews add constraint observation_reviews_action_ok check (action in
+      ('verify','reject','needs_id','more_info','suggest_id','reidentify','duplicate','comment','reopen','taxon_change'));
+  end if;
+end $$;
+
+-- two-reviewer agreement ------------------------------------------------------------------------------
+alter table public.sightings add column if not exists first_verified_by uuid references auth.users(id) on delete set null;
+alter table public.sightings add column if not exists first_verified_at timestamptz;
+
+-- does a record of this species need two independent verifications? (setting two_reviewer_rule)
+create or replace function public.needs_two_reviewers(p_species text) returns boolean
+language sql stable security definer set search_path = public as $$
+  with r as (select case when jsonb_typeof(public.setting('two_reviewer_rule')) = 'object' then public.setting('two_reviewer_rule') else '{}'::jsonb end v)
+  select coalesce((select coalesce((r.v->>'enabled')::boolean, true) and (
+             (coalesce((r.v->>'sensitive')::boolean, false) and coalesce(s.sensitive, false))
+          or s.iucn in (select jsonb_array_elements_text(case when jsonb_typeof(r.v->'iucn') = 'array' then r.v->'iucn' else '[]' end))
+          or s.id in (select jsonb_array_elements_text(case when jsonb_typeof(r.v->'species') = 'array' then r.v->'species' else '[]' end)))
+     from public.species s, r where s.id = p_species), false);
+$$;
+grant execute on function public.needs_two_reviewers(text) to authenticated;
+
+create or replace function public.review_observation(p_sighting uuid, p_action text, p_species text default null, p_comment text default '', p_duplicate_of uuid default null)
+returns public.sightings language plpgsql security definer set search_path = public as $$
+declare s public.sightings; new_status text; nm text; target text; first_v boolean := false; note text := coalesce(p_comment, '');
+begin
+  select * into s from public.sightings where id = p_sighting;
+  if s.id is null then raise exception 'observation not found'; end if;
+  if p_action = 'comment' then
+    if not (public.is_reviewer() or s.user_id = auth.uid()) then raise exception 'not allowed'; end if;
+  elsif not public.is_reviewer() then
+    raise exception 'reviewers only' using errcode = '42501';
+  end if;
+  if p_action in ('suggest_id','reidentify') and (p_species is null or not exists (select 1 from public.species where id = p_species)) then
+    raise exception 'choose a species from the catalogue';
+  end if;
+  if p_action in ('reject','more_info','needs_id','suggest_id','duplicate') and coalesce(trim(p_comment), '') = '' and p_action <> 'duplicate' then
+    raise exception 'please add a comment for the observer';
+  end if;
+  new_status := case p_action
+    when 'verify' then 'verified' when 'reidentify' then 'verified' when 'reject' then 'rejected'
+    when 'duplicate' then 'rejected' when 'needs_id' then 'needs_id' when 'suggest_id' then 'needs_id'
+    when 'more_info' then 'more_info' when 'reopen' then 'pending' else s.review_status end;
+  -- sensitive / threatened species: verified only when two different reviewers agree on the identification
+  if p_action in ('verify', 'reidentify') then
+    target := case when p_action = 'reidentify' then p_species else s.species_id end;
+    if target is not null and public.needs_two_reviewers(target) then
+      if s.review_status = 'verified' and target is not distinct from s.species_id then
+        new_status := 'verified';                                       -- already agreed; a further confirmation
+      elsif s.first_verified_by is not null and target is not distinct from s.species_id then
+        if s.first_verified_by = auth.uid() then
+          raise exception 'You have already verified this record. A second, different reviewer has to agree before it counts as verified (sensitive or threatened species).' using errcode = '42501';
+        end if;
+        new_status := 'verified';                                       -- the second, independent verification
+      else
+        new_status := 'pending'; first_v := true;                       -- first verification (or a new identification)
+        if trim(note) = '' then note := 'First verification: waiting for a second reviewer to agree.'; end if;
+      end if;
+    end if;
+  end if;
+  select username into nm from public.profiles where id = auth.uid();
+  insert into public.observation_reviews (sighting_id, reviewer_id, reviewer_name, action, from_species_id, to_species_id, status_after, comment)
+  values (s.id, auth.uid(), coalesce(nm, ''), p_action, s.species_id, case when p_action in ('suggest_id','reidentify') then p_species end, new_status, left(note, 2000));
+  if p_action <> 'comment' then
+    perform set_config('hw.in_review', '1', true);
+    update public.sightings set
+      review_status = new_status,
+      species_id = case when p_action = 'reidentify' then p_species else species_id end,
+      review_note = case when coalesce(p_comment, '') <> '' then p_comment else review_note end,
+      duplicate_of = case when p_action = 'duplicate' then p_duplicate_of else duplicate_of end,
+      first_verified_by = case when first_v then auth.uid() when p_action in ('verify', 'reidentify') then first_verified_by else null end,
+      first_verified_at = case when first_v then now() when p_action in ('verify', 'reidentify') then first_verified_at else null end
+    where id = s.id returning * into s;
+    perform set_config('hw.in_review', '', true);
+  end if;
+  return s;
+end $$;
+revoke all on function public.review_observation(uuid, text, text, text, uuid) from public, anon;
+grant execute on function public.review_observation(uuid, text, text, text, uuid) to authenticated;
+
+-- the first-verification fields come only from review_observation(); a direct status change
+-- cannot skip the second reviewer
+create or replace function public.guard_two_reviewers() returns trigger
+language plpgsql security definer set search_path = public as $$
+begin
+  if auth.uid() is null or coalesce(current_setting('hw.in_review', true), '') = '1' then return new; end if;
+  if tg_op = 'INSERT' then new.first_verified_by := null; new.first_verified_at := null; return new; end if;
+  if new.review_status is distinct from old.review_status or new.species_id is distinct from old.species_id then
+    new.first_verified_by := null; new.first_verified_at := null;
+  else
+    new.first_verified_by := old.first_verified_by; new.first_verified_at := old.first_verified_at;
+  end if;
+  if new.review_status = 'verified' and old.review_status is distinct from 'verified' and public.needs_two_reviewers(new.species_id) then
+    raise exception 'Records of sensitive or threatened species are verified through the review queue (two reviewers must agree).' using errcode = '42501';
+  end if;
+  return new;
+end $$;
+drop trigger if exists guard_two_reviewers on public.sightings;
+create trigger guard_two_reviewers before insert or update on public.sightings for each row execute function public.guard_two_reviewers();
+
+-- reviewers may write the new review fields on others' observations (and nothing else)
+create or replace function public.guard_staff_edit() returns trigger
+language plpgsql security definer set search_path = public as $$
+declare changed text[];
+begin
+  if auth.uid() is null or old.user_id = auth.uid() or public.is_admin() then return new; end if;
+  if tg_table_name = 'sightings' then
+    select array_agg(k) into changed
+    from jsonb_each(to_jsonb(new)) n(k, v)
+    where n.v is distinct from to_jsonb(old) -> n.k
+      and n.k not in ('review_status', 'reviewed_by', 'reviewed_at', 'review_note', 'species_id', 'duplicate_of', 'updated_at', 'first_verified_by', 'first_verified_at');
+    if changed is null then return new; end if;
+    raise exception 'Reviewers can change only the review of someone else''s observation (not %).', array_to_string(changed, ', ') using errcode = '42501';
+  end if;
+  raise exception 'Reviewers cannot edit someone else''s %.', replace(tg_table_name, '_', ' ') using errcode = '42501';
+end $$;
+
+-- review auto-flags -------------------------------------------------------------------------------------
+--   not_on_checklist  species not on the checklist of the record's most specific region that has one
+--   outside_months    month never recorded for the species in that state / pack (needs ≥ 10 dated records)
+--   high_count        count > 3 × the 95th percentile of other records (≥ 5 records), else ≥ 100
+--   rare_no_photo     sensitive or CR / EN / VU species without a photo
+--   far_from_region   > flag_far_km from every island / district centre of its pack (> 300 km
+--                     from the region centre where the pack has no island / district points)
+--   bad_date          in the future, or before 1900
+create or replace function public.hw_review_flags(p_ids uuid[] default null, p_status text default null, p_region text default null)
+returns table(sighting_id uuid, flags text[])
+language sql stable set search_path = public as $$
+  with x as (
+    select s.*, sp.iucn, coalesce(sp.sensitive, false) sens, coalesce(s.state_code, s.region_code) reg,
+           extract(month from s.observed_at at time zone 'Asia/Kolkata')::int mon
+    from public.sightings s left join public.species sp on sp.id = s.species_id
+    where (p_ids is null or s.id = any(p_ids)) and (coalesce(p_status, '') = '' or s.review_status = p_status)
+      and (coalesce(p_region, '') = '' or s.region_code in (select public.region_tree(p_region)) or s.state_code in (select public.region_tree(p_region))
+           or s.district_code in (select public.region_tree(p_region)) or s.island_code in (select public.region_tree(p_region)))),
+  f as (
+    select x.id,
+      case when x.species_id is not null and ck.code is not null
+                and not exists (select 1 from public.checklist c where c.region_code = ck.code and c.species_id = x.species_id) then 'not_on_checklist' end f1,
+      case when x.species_id is not null and x.date_precision in ('day', 'month') and o.n_dated >= 10 and o.n_month = 0 then 'outside_months' end f2,
+      case when x.species_id is not null and x.count > case when o.n >= 5 then greatest(5, 3 * coalesce(o.p95, 0)) else 99 end then 'high_count' end f3,
+      case when (x.sens or x.iucn in ('CR', 'EN', 'VU'))
+                and not exists (select 1 from public.photos p where p.sighting_id = x.id)
+                and jsonb_array_length(case when jsonb_typeof(x.photos) = 'array' then x.photos else '[]'::jsonb end) = 0 then 'rare_no_photo' end f4,
+      case when x.lat is not null and g.n_sub >= 3 and g.km_sub > public.hw_setting_int('flag_far_km', 60) then 'far_from_region'
+           when x.lat is not null and g.n_sub < 3 and g.km_own > 300 then 'far_from_region' end f5,
+      case when x.observed_at > now() + interval '1 day' or x.observed_at < '1900-01-01' then 'bad_date' end f6
+    from x
+    left join lateral (
+      select v.c code from (values (1, x.island_code), (2, x.district_code), (3, x.state_code), (4, x.region_code)) v(o, c)
+      where v.c is not null and exists (select 1 from public.checklist c where c.region_code = v.c)
+      order by v.o limit 1) ck on true
+    left join lateral (
+      select count(*) n,
+             count(*) filter (where p.date_precision in ('day', 'month')) n_dated,
+             count(*) filter (where p.date_precision in ('day', 'month') and extract(month from p.observed_at at time zone 'Asia/Kolkata')::int = x.mon) n_month,
+             percentile_cont(0.95) within group (order by p.count) p95
+      from public.sightings p
+      where x.species_id is not null and p.species_id = x.species_id and coalesce(p.state_code, p.region_code) is not distinct from x.reg
+        and p.id <> x.id and p.review_status <> 'rejected' and p.duplicate_of is null) o on true
+    left join lateral (
+      select count(*) filter (where r.kind in ('district', 'island', 'region', 'protected_area')) n_sub,
+             min(public.hw_km(x.lat, x.lng, r.lat, r.lng)) km_sub,
+             min(public.hw_km(x.lat, x.lng, r.lat, r.lng)) filter (where r.code = x.reg) km_own
+      from public.regions r
+      where x.lat is not null and x.reg is not null and r.lat is not null and r.lng is not null
+        and r.code in (select public.region_tree(x.reg))
+        and (select k.kind from public.regions k where k.code = x.reg) is distinct from 'country') g on true)
+  select f.id, array_remove(array[f1, f2, f3, f4, f5, f6], null) from f;
+$$;
+revoke all on function public.hw_review_flags(uuid[], text, text) from public, anon, authenticated;
+
+-- the review queue: flagged records only (reviewers and the Admin)
+create or replace function public.review_flags(p_status text default null, p_region text default null)
+returns table(sighting_id uuid, flags text[])
+language plpgsql security definer stable set search_path = public as $$
+begin
+  if not (public.is_reviewer() or public.hw_trusted()) then raise exception 'reviewers and the Admin only' using errcode = '42501'; end if;
+  return query select f.sighting_id, f.flags from public.hw_review_flags(null, p_status, p_region) f where cardinality(f.flags) > 0;
+end $$;
+-- the flags of one record (reviewers, the Admin, or the record's owner)
+create or replace function public.sighting_flags(p_id uuid) returns text[]
+language plpgsql security definer stable set search_path = public as $$
+declare out text[];
+begin
+  if not (public.is_reviewer() or public.hw_trusted() or exists (select 1 from public.sightings where id = p_id and user_id = auth.uid())) then
+    raise exception 'not allowed' using errcode = '42501';
+  end if;
+  select f.flags into out from public.hw_review_flags(array[p_id], null, null) f;
+  return coalesce(out, '{}');
+end $$;
+revoke all on function public.review_flags(text, text), public.sighting_flags(uuid) from public, anon;
+grant execute on function public.review_flags(text, text), public.sighting_flags(uuid) to authenticated;
+
+-- taxonomy: merge or split ---------------------------------------------------------------------------------
+--   merge: every record of species A becomes species B (also road-kill logger records, rescues,
+--          bookmarks, checklist entries, media and descriptions); A's name becomes a synonym of B
+--          and A is unpublished (kept, so old links and exports still resolve).
+--   split: only A's records inside p_region move to B; checklists of that region (and below) list
+--          B instead of A, packs above it list both.
+--   Each moved observation keeps its original identification and gets a 'taxon_change' entry
+--   in its review history; the whole operation is written to the audit log.
+create or replace function public.admin_retaxon(p_from text, p_to text, p_mode text default 'merge', p_region text default null,
+                                                p_note text default '', p_add_synonym boolean default true)
+returns jsonb language plpgsql security definer set search_path = public as $$
+declare a public.species; b public.species; regs text[]; ids uuid[]; nm text; n_obs int := 0; n_rk int := 0; n_resc int := 0; n_cl int := 0; n_syn int := 0;
+        note text := left(trim(coalesce(p_note, '')), 1000);
+begin
+  if not (public.is_admin() or public.hw_trusted()) then raise exception 'admins only' using errcode = '42501'; end if;
+  if p_mode not in ('merge', 'split') then raise exception 'mode must be merge or split' using errcode = '22023'; end if;
+  select * into a from public.species where id = p_from;
+  select * into b from public.species where id = p_to;
+  if a.id is null or b.id is null then raise exception 'choose two species from the catalogue' using errcode = 'P0002'; end if;
+  if a.id = b.id then raise exception 'choose two different species' using errcode = '22023'; end if;
+  if p_mode = 'split' then
+    if coalesce(p_region, '') = '' then raise exception 'a split needs the region whose records move' using errcode = '22023'; end if;
+    regs := array(select public.region_tree(p_region));
+  end if;
+  nm := coalesce((select username from public.profiles where id = auth.uid()), '');
+  perform set_config('hw.in_review', '1', true);    -- a name change is not a new identification: keep first verifications
+
+  select coalesce(array_agg(x.id), '{}') into ids from public.sightings x
+   where x.species_id = a.id and (regs is null or x.region_code = any(regs) or x.state_code = any(regs) or x.district_code = any(regs) or x.island_code = any(regs));
+  insert into public.observation_reviews (sighting_id, reviewer_id, reviewer_name, action, from_species_id, to_species_id, status_after, comment)
+  select x.id, auth.uid(), nm, 'taxon_change', a.id, b.id, x.review_status,
+         left(format('Taxonomy %s: %s → %s.%s', p_mode, a.scientific_name, b.scientific_name, case when note <> '' then ' ' || note else '' end), 2000)
+  from public.sightings x where x.id = any(ids);
+  update public.sightings set species_id = b.id where id = any(ids);
+  get diagnostics n_obs = row_count;
+  update public.roadkill_records r set species_id = b.id where r.species_id = a.id and (regs is null or r.region_code = any(regs));
+  get diagnostics n_rk = row_count;
+  update public.rescues r set species_id = b.id where r.species_id = a.id
+     and (regs is null or r.state_code = any(regs) or r.district_code = any(regs) or r.island_code = any(regs));
+  get diagnostics n_resc = row_count;
+
+  if p_mode = 'merge' then
+    insert into public.checklist (region_code, species_id, status, tag, sort)
+      select c.region_code, b.id, c.status, c.tag, c.sort from public.checklist c where c.species_id = a.id on conflict do nothing;
+    delete from public.checklist where species_id = a.id;
+    get diagnostics n_cl = row_count;
+    insert into public.wishlist (user_id, species_id, created_at) select w.user_id, b.id, w.created_at from public.wishlist w where w.species_id = a.id on conflict do nothing;
+    delete from public.wishlist where species_id = a.id;
+    update public.species_media set species_id = b.id where species_id = a.id;
+    update public.species_notes set species_id = b.id where species_id = a.id;
+    delete from public.species_synonyms y where y.species_id = a.id and exists (select 1 from public.species_synonyms z where z.species_id = b.id and lower(trim(z.synonym)) = lower(trim(y.synonym)));
+    update public.species_synonyms set species_id = b.id where species_id = a.id;
+    if p_add_synonym then
+      insert into public.species_synonyms (synonym, species_id, source, valid_from, note, created_by)
+      values (a.scientific_name, b.id, 'HerpWatch merge', current_date, note, auth.uid()) on conflict do nothing;
+      get diagnostics n_syn = row_count;
+    end if;
+    update public.species set published = false where id = a.id;
+  else
+    -- regions of the split: B replaces A …
+    insert into public.checklist (region_code, species_id, status, tag, sort)
+      select c.region_code, b.id, c.status, c.tag, c.sort from public.checklist c where c.species_id = a.id and c.region_code = any(regs) on conflict do nothing;
+    delete from public.checklist where species_id = a.id and region_code = any(regs);
+    get diagnostics n_cl = row_count;
+    -- … and the packs above it list B as well
+    insert into public.checklist (region_code, species_id, status, tag, sort)
+      with recursive up(code) as (select r.parent from public.regions r where r.code = p_region
+                                  union select r.parent from public.regions r join up on r.code = up.code where r.parent is not null)
+      select c.region_code, b.id, c.status, c.tag, c.sort from public.checklist c join up on up.code = c.region_code where c.species_id = a.id
+      on conflict do nothing;
+  end if;
+  perform set_config('hw.in_review', '', true);
+
+  insert into public.audit_log (actor, actor_name, tbl, action, row_key, old_row, new_row)
+  values (auth.uid(), nm, 'species', upper(p_mode), a.id,
+          jsonb_build_object('species_id', a.id, 'scientific_name', a.scientific_name),
+          jsonb_build_object('species_id', b.id, 'scientific_name', b.scientific_name, 'region', p_region, 'note', note,
+                             'observations', n_obs, 'roadkill_records', n_rk, 'rescues', n_resc, 'checklist_entries', n_cl, 'synonym_added', n_syn > 0));
+  return jsonb_build_object('mode', p_mode, 'from', a.id, 'to', b.id, 'region', p_region, 'observations', n_obs, 'roadkill_records', n_rk,
+                            'rescues', n_resc, 'checklist_entries', n_cl, 'synonym_added', n_syn > 0);
+end $$;
+revoke all on function public.admin_retaxon(text, text, text, text, text, boolean) from public, anon;
+grant execute on function public.admin_retaxon(text, text, text, text, text, boolean) to authenticated;
+
+-- sensitivity of every species, with the reason (dashboard: Taxonomy page)
+create or replace function public.species_sensitivity_list()
+returns table(id text, common_name text, scientific_name text, iucn text, trade_risk boolean, sensitive_override boolean, sensitive boolean, reason text, two_reviewers boolean)
+language plpgsql security definer stable set search_path = public as $$
+begin
+  if not (public.is_reviewer() or public.hw_trusted()) then raise exception 'reviewers and the Admin only' using errcode = '42501'; end if;
+  return query
+  select s.id, s.common_name, s.scientific_name, s.iucn, s.trade_risk, s.sensitive_override, s.sensitive,
+         case when s.sensitive_override is true then 'Admin: always sensitive'
+              when s.sensitive_override is false then 'Admin: not sensitive'
+              when s.iucn in ('CR', 'EN', 'VU') and s.trade_risk then 'IUCN ' || s.iucn || ' and trade risk'
+              when s.iucn in ('CR', 'EN', 'VU') then 'IUCN ' || s.iucn
+              when s.trade_risk then 'Trade risk'
+              else '' end,
+         public.needs_two_reviewers(s.id)
+  from public.species s
+  order by s.sensitive desc, s.common_name;
+end $$;
+-- Admin: trade-risk flag and the override (null = automatic)
+create or replace function public.admin_set_sensitivity(p_species text, p_trade_risk boolean, p_override boolean) returns public.species
+language plpgsql security definer set search_path = public as $$
+declare r public.species;
+begin
+  if not (public.is_admin() or public.hw_trusted()) then raise exception 'admins only' using errcode = '42501'; end if;
+  update public.species set trade_risk = coalesce(p_trade_risk, false), sensitive_override = p_override where id = p_species returning * into r;
+  if r.id is null then raise exception 'species not found' using errcode = 'P0002'; end if;
+  return r;
+end $$;
+revoke all on function public.species_sensitivity_list(), public.admin_set_sensitivity(text, boolean, boolean) from public, anon;
+grant execute on function public.species_sensitivity_list(), public.admin_set_sensitivity(text, boolean, boolean) to authenticated;
+
+-- Darwin Core export (GBIF) -----------------------------------------------------------------------------
+--   dwc_occurrences(pack, include_pending, from, to, limit, offset): one row per observation, as
+--     occurrence.txt. Included: identified records, verified (or also pending when asked), public or
+--     restricted, not duplicates, not captive animals, with at least a month or a year, not under
+--     embargo. Private records are never exported.
+--     Restricted records and sensitive species: coordinates rounded to 0.1°, uncertainty enlarged to
+--     cover the whole cell, locality / elevation / notes withheld, dataGeneralizations filled in.
+--     recordedBy and rightsHolder are usernames (never names or e-mails); the licence is the
+--     recorder's own choice (profiles.data_license).
+--   dwc_events(pack, from, to, limit, offset): complete-list checklists as event.txt (sampling events).
+--   Times are written in India Standard Time (+05:30): the platform's records are from India.
+create or replace function public.hw_survey_label(p_type text, p_protocol text) returns text
+language sql immutable as $$
+  select coalesce(case p_type when 'day' then 'Day herping' when 'night' then 'Night herping' when 'road' then 'Road survey'
+                              when 'transect' then 'Transect survey' when 'habitat' then 'Habitat survey' when 'opportunistic' then 'Opportunistic observation'
+                              when 'creek_mangrove' then 'Creek and mangrove survey' when 'stream_wetland' then 'Stream and wetland survey' end,
+                  case p_protocol when 'stationary' then 'Stationary count' when 'traveling' then 'Travelling survey' when 'area' then 'Area search'
+                                  when 'night_walk' then 'Night walk' else 'Incidental observation' end);
+$$;
+
+create or replace function public._dwc_occurrences(p_pack text, p_include_pending boolean, p_from date, p_to date)
+returns table("occurrenceID" text, "eventID" text, "basisOfRecord" text, "eventDate" text, "year" int, "month" int, "day" int,
+  "scientificName" text, "scientificNameAuthorship" text, "taxonRank" text, "kingdom" text, "phylum" text, "class" text, "order" text, "family" text, "genus" text,
+  "vernacularName" text, "individualCount" int, "occurrenceStatus" text, "vitality" text,
+  "decimalLatitude" double precision, "decimalLongitude" double precision, "coordinateUncertaintyInMeters" int, "geodeticDatum" text,
+  "countryCode" text, "country" text, "stateProvince" text, "county" text, "island" text, "locality" text,
+  "minimumElevationInMeters" int, "maximumElevationInMeters" int, "habitat" text,
+  "recordedBy" text, "identifiedBy" text, "previousIdentifications" text, "identificationVerificationStatus" text,
+  "samplingProtocol" text, "samplingEffort" text, "sex" text, "lifeStage" text, "behavior" text, "occurrenceRemarks" text,
+  "associatedMedia" text, "license" text, "rightsHolder" text, "dataGeneralizations" text, "informationWithheld" text,
+  "institutionCode" text, "collectionCode" text, "modified" text)
+language sql stable set search_path = public as $$
+  with regs as (select array(select public.region_tree(p_pack)) v where coalesce(p_pack, '') <> ''),
+  b as (
+    select x.*, sp.scientific_name sci, sp.authority, sp.family fam, sp.genus gen, sp.order_name ord, sp.taxon_group grp, sp.common_name vern,
+           coalesce(sp.sensitive, false) sens, pr.username uname, pr.data_license lic,
+           (x.privacy = 'restricted' or coalesce(sp.sensitive, false)) gen_flag,
+           x.observed_at at time zone 'Asia/Kolkata' lt,
+           t.survey_type t_type, t.protocol t_protocol, t.duration_min t_min, t.distance_km t_km, t.observers t_obs, t.complete t_complete
+    from public.sightings x
+    join public.species sp on sp.id = x.species_id
+    join public.profiles pr on pr.id = x.user_id
+    left join public.trips t on t.id = x.trip_id
+    where x.privacy in ('public', 'restricted')
+      and (x.review_status = 'verified' or (coalesce(p_include_pending, false) and x.review_status = 'pending'))
+      and x.duplicate_of is null and x.date_precision in ('day', 'month', 'year')
+      and coalesce(x.origin, 'wild') <> 'captive'
+      and x.observed_at >= '1900-01-01' and x.observed_at <= now() + interval '1 day'
+      and not public.hw_embargoed(sp.sensitive, x.observed_at)
+      and (not exists (select 1 from regs) or x.region_code in (select unnest(v) from regs) or x.state_code in (select unnest(v) from regs)
+           or x.district_code in (select unnest(v) from regs) or x.island_code in (select unnest(v) from regs))
+      and (p_from is null or x.observed_at >= p_from) and (p_to is null or x.observed_at < p_to + 1))
+  select
+    'urn:uuid:' || b.id,
+    case when b.trip_id is not null then 'urn:uuid:' || b.trip_id end,
+    'HumanObservation',
+    case b.date_precision when 'day' then to_char(b.lt, 'YYYY-MM-DD"T"HH24:MI"+05:30"') when 'month' then to_char(b.lt, 'YYYY-MM') else to_char(b.lt, 'YYYY') end,
+    extract(year from b.lt)::int,
+    case when b.date_precision in ('day', 'month') then extract(month from b.lt)::int end,
+    case when b.date_precision = 'day' then extract(day from b.lt)::int end,
+    b.sci, nullif(b.authority, ''),
+    case when array_length(regexp_split_to_array(trim(b.sci), '\s+'), 1) >= 3 then 'subspecies' else 'species' end,
+    'Animalia', 'Chordata',
+    case when b.grp in ('frog', 'toad', 'caecilian', 'salamander') or b.ord in ('Anura', 'Gymnophiona', 'Caudata') then 'Amphibia' else 'Reptilia' end,
+    nullif(b.ord, ''), nullif(b.fam, ''), coalesce(nullif(b.gen, ''), split_part(b.sci, ' ', 1)),
+    b.vern, nullif(b.count, 0), 'present',
+    case when coalesce(b.mortality, '') <> '' then 'dead' end,
+    case when b.lat is null then null when b.gen_flag then round(b.lat::numeric, 1)::float8 else round(b.lat::numeric, 6)::float8 end,
+    case when b.lng is null then null when b.gen_flag then round(b.lng::numeric, 1)::float8 else round(b.lng::numeric, 6)::float8 end,
+    case when b.lat is null then null when b.gen_flag then 7850 + coalesce(round(b.accuracy_m)::int, 0) else round(b.accuracy_m)::int end,
+    case when b.lat is not null then 'WGS84' end,
+    'IN', 'India',
+    (select r.name from public.regions r where r.code = coalesce(b.state_code, b.region_code) and r.kind in ('state', 'ut')),
+    (select r.name from public.regions r where r.code = b.district_code),
+    (select r.name from public.regions r where r.code = b.island_code),
+    case when b.gen_flag then null else nullif(trim(b.location_name), '') end,
+    case when b.gen_flag then null else round(b.elevation_m)::int end,
+    case when b.gen_flag then null else round(b.elevation_m)::int end,
+    nullif(concat_ws('; ', nullif(b.habitat, ''), nullif(b.microhabitat, '')), ''),
+    b.uname,
+    coalesce((select v.reviewer_name from public.observation_reviews v where v.sighting_id = b.id and v.action = 'reidentify'
+               and v.to_species_id = b.species_id and v.reviewer_name <> '' order by v.created_at desc limit 1), b.uname),
+    case when coalesce(b.original_scientific_name, '') <> '' and b.original_scientific_name is distinct from b.sci then b.original_scientific_name end,
+    case b.review_status when 'verified' then 'verified' else 'unverified' end,
+    case when b.trip_id is null then 'Incidental observation'
+         else public.hw_survey_label(b.t_type, b.t_protocol) || case when b.t_complete then ' (complete checklist)' else '' end end,
+    case when b.trip_id is not null then nullif(concat_ws('; ', case when b.t_min > 0 then b.t_min || ' minutes' end,
+                                                          case when b.t_km > 0 then b.t_km || ' km' end,
+                                                          case when b.t_obs > 0 then b.t_obs || case when b.t_obs = 1 then ' observer' else ' observers' end end), '') end,
+    nullif(b.sex, ''), nullif(b.life_stage, ''),
+    nullif(concat_ws('; ', nullif(b.behaviour, ''), nullif(b.activity, '')), ''),
+    nullif(concat_ws('; ',
+      case b.mortality when '' then null when 'roadkill' then 'Found dead on a road (road-kill)' when 'predation' then 'Found dead (predation)' else 'Found dead' end,
+      case when coalesce(b.evidence, 'direct') <> 'direct' then 'Evidence: ' || replace(b.evidence, '_', ' ') end,
+      case b.origin when 'released' then 'Released animal' when 'unknown' then 'Origin unknown' end,
+      case when coalesce(b.id_confidence, 'certain') <> 'certain' then 'Identification ' || b.id_confidence end,
+      case when b.count = 0 then 'Present, not counted' end,
+      case when not b.gen_flag then nullif(trim(b.notes), '') end), ''),
+    (select string_agg(distinct m.u, ' | ') from (
+       select p.url u from public.photos p where p.sighting_id = b.id
+       union select e #>> '{}' from jsonb_array_elements(case when jsonb_typeof(b.photos) = 'array' then b.photos else '[]' end) e where jsonb_typeof(e) = 'string') m
+     where m.u ~ '^https://'),
+    public.hw_license_uri(b.lic),
+    b.uname,
+    case when b.gen_flag then 'Coordinates rounded to 0.1 degree (about 11 km)'
+      || case when b.sens then ' because the species is sensitive' else ' at the observer''s request' end
+      || '; locality, elevation and notes withheld' end,
+    case when b.gen_flag then 'Precise location withheld; available to bona fide researchers on request' end,
+    'HerpWatch', 'observations',
+    to_char(b.updated_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"')
+  from b
+  order by b.observed_at, b.id;
+$$;
+revoke all on function public._dwc_occurrences(text, boolean, date, date) from public, anon, authenticated;
+
+create or replace function public.dwc_occurrences(p_pack text default null, p_include_pending boolean default false, p_from date default null, p_to date default null,
+                                                  p_limit int default 1000, p_offset int default 0)
+returns table("occurrenceID" text, "eventID" text, "basisOfRecord" text, "eventDate" text, "year" int, "month" int, "day" int,
+  "scientificName" text, "scientificNameAuthorship" text, "taxonRank" text, "kingdom" text, "phylum" text, "class" text, "order" text, "family" text, "genus" text,
+  "vernacularName" text, "individualCount" int, "occurrenceStatus" text, "vitality" text,
+  "decimalLatitude" double precision, "decimalLongitude" double precision, "coordinateUncertaintyInMeters" int, "geodeticDatum" text,
+  "countryCode" text, "country" text, "stateProvince" text, "county" text, "island" text, "locality" text,
+  "minimumElevationInMeters" int, "maximumElevationInMeters" int, "habitat" text,
+  "recordedBy" text, "identifiedBy" text, "previousIdentifications" text, "identificationVerificationStatus" text,
+  "samplingProtocol" text, "samplingEffort" text, "sex" text, "lifeStage" text, "behavior" text, "occurrenceRemarks" text,
+  "associatedMedia" text, "license" text, "rightsHolder" text, "dataGeneralizations" text, "informationWithheld" text,
+  "institutionCode" text, "collectionCode" text, "modified" text)
+language plpgsql security definer stable set search_path = public as $$
+begin
+  if not (public.is_reviewer() or public.hw_trusted()) then raise exception 'reviewers and the Admin only' using errcode = '42501'; end if;
+  return query select * from public._dwc_occurrences(p_pack, p_include_pending, p_from, p_to)
+    limit least(greatest(coalesce(p_limit, 1000), 1), 5000) offset greatest(coalesce(p_offset, 0), 0);
+end $$;
+
+-- complete-list checklists → sampling events. A checklist is left out when any of its records is
+-- private; its point is generalised to 0.1° when it holds a restricted record or a sensitive species.
+create or replace function public._dwc_events(p_pack text, p_from date, p_to date)
+returns table("eventID" text, "eventDate" text, "year" int, "month" int, "day" int, "samplingProtocol" text,
+  "sampleSizeValue" numeric, "sampleSizeUnit" text, "samplingEffort" text,
+  "decimalLatitude" double precision, "decimalLongitude" double precision, "coordinateUncertaintyInMeters" int, "geodeticDatum" text,
+  "countryCode" text, "country" text, "stateProvince" text, "county" text, "island" text, "locality" text,
+  "eventRemarks" text, "dataGeneralizations" text, "modified" text)
+language sql stable set search_path = public as $$
+  with regs as (select array(select public.region_tree(p_pack)) v where coalesce(p_pack, '') <> ''),
+  t as (
+    select t.*, t.started_at at time zone 'Asia/Kolkata' ls, t.ended_at at time zone 'Asia/Kolkata' le,
+           exists (select 1 from public.sightings x left join public.species sp on sp.id = x.species_id
+                   where x.trip_id = t.id and (x.privacy = 'restricted' or coalesce(sp.sensitive, false))) gen_flag,
+           (select count(*) from public.sightings x where x.trip_id = t.id and x.review_status <> 'rejected' and x.duplicate_of is null) n_rec
+    from public.trips t
+    where t.complete and coalesce(t.status, 'completed') = 'completed'
+      and t.started_at >= '1900-01-01' and t.started_at <= now() + interval '1 day'
+      and not exists (select 1 from public.sightings x where x.trip_id = t.id and x.privacy = 'private')
+      and (not exists (select 1 from regs) or t.region_code in (select unnest(v) from regs) or t.state_code in (select unnest(v) from regs)
+           or t.district_code in (select unnest(v) from regs) or t.island_code in (select unnest(v) from regs))
+      and (p_from is null or t.started_at >= p_from) and (p_to is null or t.started_at < p_to + 1))
+  select
+    'urn:uuid:' || t.id,
+    to_char(t.ls, 'YYYY-MM-DD"T"HH24:MI"+05:30"') || case when t.ended_at is not null then '/' || to_char(t.le, 'YYYY-MM-DD"T"HH24:MI"+05:30"') else '' end,
+    extract(year from t.ls)::int, extract(month from t.ls)::int, extract(day from t.ls)::int,
+    public.hw_survey_label(t.survey_type, t.protocol) || ' (complete checklist)',
+    case when t.duration_min > 0 then t.duration_min::numeric end,
+    case when t.duration_min > 0 then 'minute' end,
+    nullif(concat_ws('; ', case when t.duration_min > 0 then t.duration_min || ' minutes' end, case when t.distance_km > 0 then t.distance_km || ' km' end,
+                     case when t.observers > 0 then t.observers || case when t.observers = 1 then ' observer' else ' observers' end end), ''),
+    case when t.lat is null then null when t.gen_flag then round(t.lat::numeric, 1)::float8 else round(t.lat::numeric, 6)::float8 end,
+    case when t.lng is null then null when t.gen_flag then round(t.lng::numeric, 1)::float8 else round(t.lng::numeric, 6)::float8 end,
+    case when t.lat is null then null
+         else (case when t.gen_flag then 7850 else 0 end + coalesce(round(t.start_accuracy_m)::int, 0) + coalesce(round(t.distance_km * 1000)::int, 0)) end,
+    case when t.lat is not null then 'WGS84' end,
+    'IN', 'India',
+    (select r.name from public.regions r where r.code = coalesce(t.state_code, t.region_code) and r.kind in ('state', 'ut')),
+    (select r.name from public.regions r where r.code = t.district_code),
+    (select r.name from public.regions r where r.code = t.island_code),
+    case when t.gen_flag then null else nullif(trim(t.location_name), '') end,
+    'Complete checklist: every reptile and amphibian detected was reported (' || t.n_rec || case when t.n_rec = 1 then ' record)' else ' records)' end,
+    case when t.gen_flag then 'Start point rounded to 0.1 degree (about 11 km) because the checklist holds a sensitive or restricted record; locality withheld' end,
+    to_char(t.updated_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"')
+  from t
+  order by t.started_at, t.id;
+$$;
+revoke all on function public._dwc_events(text, date, date) from public, anon, authenticated;
+
+create or replace function public.dwc_events(p_pack text default null, p_from date default null, p_to date default null, p_limit int default 1000, p_offset int default 0)
+returns table("eventID" text, "eventDate" text, "year" int, "month" int, "day" int, "samplingProtocol" text,
+  "sampleSizeValue" numeric, "sampleSizeUnit" text, "samplingEffort" text,
+  "decimalLatitude" double precision, "decimalLongitude" double precision, "coordinateUncertaintyInMeters" int, "geodeticDatum" text,
+  "countryCode" text, "country" text, "stateProvince" text, "county" text, "island" text, "locality" text,
+  "eventRemarks" text, "dataGeneralizations" text, "modified" text)
+language plpgsql security definer stable set search_path = public as $$
+begin
+  if not (public.is_reviewer() or public.hw_trusted()) then raise exception 'reviewers and the Admin only' using errcode = '42501'; end if;
+  return query select * from public._dwc_events(p_pack, p_from, p_to)
+    limit least(greatest(coalesce(p_limit, 1000), 1), 5000) offset greatest(coalesce(p_offset, 0), 0);
+end $$;
+revoke all on function public.dwc_occurrences(text, boolean, date, date, int, int), public.dwc_events(text, date, date, int, int) from public, anon;
+grant execute on function public.dwc_occurrences(text, boolean, date, date, int, int), public.dwc_events(text, date, date, int, int) to authenticated;

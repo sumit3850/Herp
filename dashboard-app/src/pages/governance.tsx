@@ -249,8 +249,12 @@ export function SettingsPage() {
             <F id="s-priv" label="Default privacy for new observations"><NativeSelect id="s-priv" value={String(st?.default_privacy ?? "public")} onChange={(e) => save("default_privacy", e.target.value)}>
               <option value="public">Public (shown on the public map)</option><option value="restricted">Restricted (counts only; reviewers see the point)</option><option value="private">Private (observer and reviewers only)</option></NativeSelect></F>
             <F id="s-blur" label="Sensitive species: public location precision"><NativeSelect id="s-blur" value={String(st?.sensitive_blur_decimals ?? 1)} onChange={(e) => save("sensitive_blur_decimals", +e.target.value)}>
-              <option value="0">~100 km (whole degrees)</option><option value="1">~10 km (1 decimal)</option><option value="2">~1 km (2 decimals)</option></NativeSelect></F>
+              <option value="0">~100 km (whole degrees)</option><option value="1">~11 km (1 decimal, the finest allowed)</option></NativeSelect></F>
+            <F id="s-emb" label="Sensitive species: embargo (days after the observation)"><Input id="s-emb" type="number" min={0} max={3650} key={`emb-${String(st?.sensitive_embargo_days ?? 0)}`} defaultValue={String(st?.sensitive_embargo_days ?? 0)}
+              onBlur={(e) => { const v = Math.max(0, Math.min(3650, Math.round(+e.target.value || 0))); if (String(v) !== String(st?.sensitive_embargo_days ?? 0)) save("sensitive_embargo_days", v); }} />
+              <span className="text-xs text-muted-foreground">0 = no embargo. Otherwise records of sensitive species stay off every public page and the Darwin Core export until this many days have passed.</span></F>
           </CardContent></Card>
+        <ReviewRulesCard st={st} save={save} />
         <Card><CardHeader><CardTitle className="flex items-center gap-2 text-base"><Database className="size-4" /> Full data export & backup</CardTitle><CardDescription>Everything the Admin can read: users, regions, species, checklists, sessions, observations, photos, reviews, GPS points, proposals, audit log.</CardDescription></CardHeader>
           <CardContent className="grid gap-3">
             <Button variant="outline" disabled={!!busy} onClick={() => doExport("xlsx")}><FileSpreadsheet /> {busy === "xlsx" ? "Exporting…" : "Export everything to Excel"}</Button>
@@ -263,6 +267,31 @@ export function SettingsPage() {
           </CardContent></Card>
       </div>
     </div>
+  );
+}
+
+/* database v12: two-reviewer agreement and the distance used by the review flags */
+type TwoRule = { enabled: boolean; sensitive: boolean; iucn: string[]; species: string[] };
+function ReviewRulesCard({ st, save }: { st: Record<string, unknown> | null; save: (k: string, v: unknown) => Promise<boolean> }) {
+  const raw = (st?.two_reviewer_rule || {}) as Partial<TwoRule>;
+  const rule: TwoRule = { enabled: raw.enabled !== false, sensitive: raw.sensitive !== false, iucn: Array.isArray(raw.iucn) ? raw.iucn : ["CR", "EN", "VU"], species: Array.isArray(raw.species) ? raw.species : [] };
+  const set = (patch: Partial<TwoRule>) => save("two_reviewer_rule", { ...rule, ...patch });
+  const far = String(st?.flag_far_km ?? 60);
+  return (
+    <Card><CardHeader><CardTitle className="flex items-center gap-2 text-base"><Check className="size-4" /> Review rules</CardTitle><CardDescription>Applies to the review queue in this dashboard and to the database itself.</CardDescription></CardHeader>
+      <CardContent className="grid gap-5">
+        <label className="flex items-start gap-3"><input type="checkbox" className="custom-checkbox mt-1" checked={rule.enabled} onChange={(e) => set({ enabled: e.target.checked })} />
+          <span><b className="block text-sm">Two-reviewer agreement</b><span className="text-sm text-muted-foreground">A record becomes Verified only when two different reviewers verify it.</span></span></label>
+        <div className={`grid gap-3 pl-7 ${rule.enabled ? "" : "pointer-events-none opacity-50"}`}>
+          <label className="flex items-center gap-2 text-sm"><input type="checkbox" className="custom-checkbox" checked={rule.sensitive} onChange={(e) => set({ sensitive: e.target.checked })} /> Sensitive species</label>
+          <div className="flex flex-wrap items-center gap-3 text-sm">IUCN:
+            {["CR", "EN", "VU", "NT", "DD"].map((c) => <label key={c} className="flex items-center gap-1.5"><input type="checkbox" className="custom-checkbox" checked={rule.iucn.includes(c)} onChange={(e) => set({ iucn: e.target.checked ? [...rule.iucn, c] : rule.iucn.filter((x) => x !== c) })} />{c}</label>)}
+          </div>
+          {rule.species.length > 0 && <p className="text-xs text-muted-foreground">Also {rule.species.length} species chosen by id: {rule.species.join(", ")}</p>}
+        </div>
+        <F id="s-far" label="Flag records farther than (km) from every island / district centre"><Input id="s-far" type="number" min={5} max={2000} key={`far-${far}`} defaultValue={far}
+          onBlur={(e) => { const v = Math.max(5, Math.min(2000, Math.round(+e.target.value || 60))); if (String(v) !== far) save("flag_far_km", v); }} /></F>
+      </CardContent></Card>
   );
 }
 

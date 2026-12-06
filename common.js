@@ -514,6 +514,10 @@
     async roadkillReport(pack = null, from = null, to = null) { need(); return ok(await sb.rpc('roadkill_report', { p_pack: pack || null, p_from: from || null, p_to: to || null })); },
     /** "last active" for the Users page; best effort, at most one write per 10 minutes (database v11) */
     async touchLastSeen() { if (!sb) return; try { await sb.rpc('touch_last_seen'); } catch { /* offline or older database */ } },
+    // ── database v12: licence for one's own records (Darwin Core / GBIF) and name matching with synonyms ──
+    async dataLicense() { need(); const m = await me(); const r = await sb.from('profiles').select('data_license').eq('id', m.id).maybeSingle(); return r.error ? 'CC-BY' : r.data?.data_license || 'CC-BY'; },
+    async setDataLicense(lic) { need(); const m = await me(); ok(await sb.from('profiles').update({ data_license: lic }).eq('id', m.id)); },
+    async resolveSpeciesName(name) { need(); const r = await sb.rpc('resolve_species_name', { p_name: name }); return r.error ? [] : r.data; },
 
     // ── reviewer & admin (dashboard) ──
     admin: {
@@ -627,6 +631,38 @@
       async deleteSpeciesNote(id) { need(); ok(await sb.from('species_notes').delete().eq('id', id)); },
       async rescues() { need(); return withUsernames(ok(await sb.from('rescues').select('*').order('rescued_at', { ascending: false }).limit(3000))); },
       async setSetting(key, value) { need(); ok(await sb.from('platform_settings').upsert({ key, value, updated_at: new Date().toISOString() })); },
+      // ── database v12: Darwin Core export, review flags, sensitivity, synonyms, merge / split ──
+      async dwcOccurrences(f = {}) {
+        need(); const out = [];
+        for (let off = 0; ; off += 1000) {
+          const r = ok(await sb.rpc('dwc_occurrences', { p_pack: f.pack || null, p_include_pending: !!f.includePending, p_from: f.from || null, p_to: f.to || null, p_limit: 1000, p_offset: off }));
+          out.push(...r); if (r.length < 1000) break;
+        }
+        return out;
+      },
+      async dwcEvents(f = {}) {
+        need(); const out = [];
+        for (let off = 0; ; off += 1000) {
+          const r = ok(await sb.rpc('dwc_events', { p_pack: f.pack || null, p_from: f.from || null, p_to: f.to || null, p_limit: 1000, p_offset: off }));
+          out.push(...r); if (r.length < 1000) break;
+        }
+        return out;
+      },
+      /** { sighting_id: [flag, …] } for flagged records only; {} on an older database */
+      async reviewFlags(status = null, region = null) {
+        need(); const r = await sb.rpc('review_flags', { p_status: status || null, p_region: region || null });
+        if (r.error) { if (isDbBehind(r.error)) return {}; ok(r); }
+        return Object.fromEntries((r.data || []).map((x) => [x.sighting_id, x.flags]));
+      },
+      async sightingFlags(id) { need(); return ok(await sb.rpc('sighting_flags', { p_id: id })) || []; },
+      async speciesSensitivity() { need(); return ok(await sb.rpc('species_sensitivity_list')); },
+      async setSpeciesSensitivity(id, tradeRisk, override) { need(); return ok(await sb.rpc('admin_set_sensitivity', { p_species: id, p_trade_risk: !!tradeRisk, p_override: override === undefined ? null : override })); },
+      async synonyms() { need(); return ok(await sb.from('species_synonyms').select('*').order('synonym').limit(5000)); },
+      async addSynonym(s) { need(); const m = await me(); return ok(await sb.from('species_synonyms').insert({ ...pick(s, ['synonym', 'species_id', 'source', 'valid_from', 'note']), created_by: m.id }).select().single()); },
+      async deleteSynonym(id) { need(); ok(await sb.from('species_synonyms').delete().eq('id', id)); },
+      async retaxon(from, to, mode = 'merge', region = null, note = '', addSynonym = true) {
+        need(); return ok(await sb.rpc('admin_retaxon', { p_from: from, p_to: to, p_mode: mode, p_region: region || null, p_note: note || '', p_add_synonym: !!addSynonym }));
+      },
       /** complete platform export (Admin): every table the Admin can read */
       async exportAll() {
         need();

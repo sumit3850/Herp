@@ -129,7 +129,8 @@ function SpeciesForm({ initial, onClose }: { initial: Species; onClose: () => vo
         </div>
         <div className="flex flex-wrap gap-6 text-sm">
           <label className="flex items-center gap-2"><input type="checkbox" className="custom-checkbox" checked={s.endemic} onChange={(e) => set("endemic", e.target.checked)} /> Endemic</label>
-          <label className="flex items-center gap-2"><input type="checkbox" className="custom-checkbox" checked={s.sensitive} onChange={(e) => set("sensitive", e.target.checked)} /> Sensitive (blur public locations to ~10 km)</label>
+          <label className="flex items-center gap-2"><input type="checkbox" className="custom-checkbox" disabled={tax} checked={s.sensitive} onChange={(e) => set("sensitive", e.target.checked)} /> Sensitive (blur public locations to ~11 km)</label>
+          <span className="text-xs text-muted-foreground">Automatic for IUCN CR / EN / VU and trade-risk species; ticking it here overrides the rule (Taxonomy page).</span>
         </div>
         <div className="grid gap-4 sm:grid-cols-2">
           {area("id_notes", "Identification notes")}{area("habitat", "Habitat")}{area("distribution", "Distribution notes")}{area("behaviour", "Behaviour / safety notes")}{area("similar", "Similar species")}

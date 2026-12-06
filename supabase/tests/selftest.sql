@@ -28,6 +28,7 @@ declare
   g_pack text; g_region text; other_sp text; sens_sp text; any_sp text; extra_sp text;
   n bigint; v text; b boolean; j jsonb;
   T11 uuid := '00000000-0000-4000-8000-0000000a0011';  -- field user's road survey checklist (v11)
+  vu_sp text; ok_sp text; n3 bigint;   -- v12
   claims_anon constant text := '{"role":"anon"}';
 begin
   begin  -- everything below is undone by the exception at the end
@@ -36,9 +37,10 @@ begin
     select c.region_code, s.pack_id into g_region, g_pack
       from public.checklist c join public.species s on s.id = c.species_id
       where c.region_code like '%-%' group by 1, 2 order by count(*) desc limit 1;
-    select id into other_sp from public.species where pack_id <> g_pack limit 1;
+    -- (v12) the two fixture species need a single reviewer: not sensitive, not CR/EN/VU
+    select id into other_sp from public.species where pack_id <> g_pack and not sensitive and iucn not in ('CR','EN','VU') limit 1;
     select id into sens_sp from public.species where sensitive limit 1;
-    select id into any_sp from public.species limit 1;
+    select id into any_sp from public.species where not sensitive and iucn not in ('CR','EN','VU') limit 1;
     select s.id into extra_sp from public.species s where not exists (select 1 from public.checklist c where c.region_code = g_region and c.species_id = s.id) limit 1;
     r := r || jsonb_build_object('a','0 setup','t','catalogue present (species, checklist, a region+pack to test with)','ok', any_sp is not null and g_region is not null,'d', format('testing with %s pack in %s', g_pack, g_region));
 
@@ -681,6 +683,266 @@ begin
       r := r || jsonb_build_object('a','16 hardening','t','reviewers can still review others'' records','ok', v = 'verified','d', v);
       reset role;
     exception when others then reset role; r := r || jsonb_build_object('a','16 hardening','t','hardening','ok', false,'d', sqlerrm); end;
+
+    -- ── v12: sensitive-species policy, Darwin Core export, review flags, two reviewers, taxonomy ──
+    begin
+      reset role;
+      perform set_config('request.jwt.claims', '', true); perform set_config('request.jwt.claim.sub', '', true);
+      select s.id into vu_sp from public.species s join public.checklist c on c.species_id = s.id and c.region_code = g_region
+       where s.iucn = 'VU' and s.sensitive_override is null and s.published order by s.id limit 1;
+      if vu_sp is null then select s.id into vu_sp from public.species s where s.iucn = 'VU' and s.sensitive_override is null order by s.id limit 1; end if;
+      select s.id into ok_sp from public.species s join public.checklist c on c.species_id = s.id and c.region_code = g_region
+       where not s.sensitive and s.iucn not in ('CR','EN','VU') order by s.id limit 1;
+      insert into public.species (id, pack_id, common_name, scientific_name, family, iucn) values
+        ('hwtest-flag-sp', g_pack, 'Test Flag Skink', 'Testus flagus', 'Testidae', 'LC'),
+        ('hwtest-merge-a', g_pack, 'Old Name Gecko', 'Oldus nomen', 'Testidae', 'LC'),
+        ('hwtest-merge-b', g_pack, 'New Name Gecko', 'Novus nomen', 'Testidae', 'LC'),
+        ('hwtest-trade', g_pack, 'Trade Test Turtle', 'Mercator testudo', 'Testidae', 'LC');
+      insert into public.checklist (region_code, species_id) values (g_region, 'hwtest-merge-a');
+
+      -- 17a sensitivity
+      select sensitive into b from public.species where id = vu_sp;
+      r := r || jsonb_build_object('a','17 v12 sensitive','t','IUCN CR/EN/VU species are sensitive automatically','ok', coalesce(b, false),'d', coalesce(vu_sp, 'no VU species'));
+      update public.species set trade_risk = true where id = 'hwtest-trade';
+      select sensitive into b from public.species where id = 'hwtest-trade';
+      r := r || jsonb_build_object('a','17 v12 sensitive','t','trade-risk species are sensitive automatically','ok', coalesce(b, false),'d', '');
+
+      perform set_config('request.jwt.claims', json_build_object('sub', RV, 'role', 'authenticated')::text, true);
+      perform set_config('request.jwt.claim.sub', RV::text, true);
+      set local role authenticated;
+      begin
+        update public.species set sensitive = false where id = vu_sp;
+        r := r || jsonb_build_object('a','17 v12 sensitive','t','reviewers cannot override sensitivity','ok', false,'d', 'changed');
+      exception when others then r := r || jsonb_build_object('a','17 v12 sensitive','t','reviewers cannot override sensitivity','ok', true,'d', sqlerrm); end;
+      update public.species set iucn = 'EN' where id = 'hwtest-flag-sp';
+      select sensitive into b from public.species where id = 'hwtest-flag-sp';
+      r := r || jsonb_build_object('a','17 v12 sensitive','t','a reviewer''s IUCN update makes the species sensitive','ok', coalesce(b, false),'d', '');
+      reset role;
+      perform set_config('request.jwt.claims', json_build_object('sub', AD, 'role', 'authenticated')::text, true);
+      perform set_config('request.jwt.claim.sub', AD::text, true);
+      set local role authenticated;
+      update public.species set iucn = 'LC' where id = 'hwtest-flag-sp';
+      perform public.admin_set_sensitivity(vu_sp, false, false);
+      select not sensitive and sensitive_override = false into b from public.species where id = vu_sp;
+      r := r || jsonb_build_object('a','17 v12 sensitive','t','the Admin can override (not sensitive)','ok', coalesce(b, false),'d', '');
+      perform public.admin_set_sensitivity(vu_sp, false, null);
+      update public.species set sensitive = true where id = 'hwtest-merge-b';          -- ticking the box in the dashboard
+      select sensitive and sensitive_override into b from public.species where id = 'hwtest-merge-b';
+      update public.species set sensitive = false where id = 'hwtest-merge-b';         -- unticking: back to automatic
+      select b and not sensitive and sensitive_override is null into b from public.species where id = 'hwtest-merge-b';
+      r := r || jsonb_build_object('a','17 v12 sensitive','t','ticking "sensitive" stores an Admin override; unticking returns to automatic','ok', coalesce(b, false),'d', '');
+      select count(*) into n from public.species_sensitivity_list() where id = vu_sp and sensitive and reason like 'IUCN%' and two_reviewers;
+      r := r || jsonb_build_object('a','17 v12 sensitive','t','sensitivity list gives the reason and the two-reviewer rule','ok', n = 1,'d', '');
+      insert into public.platform_settings (key, value) values ('hwtest_key', '1') on conflict (key) do update set value = excluded.value;
+      r := r || jsonb_build_object('a','17 v12 sensitive','t','the Admin can save platform settings','ok', true,'d', '');
+      reset role;
+
+      -- public pages: coarsening and embargo (as the owner: fixtures)
+      perform set_config('request.jwt.claims', '', true); perform set_config('request.jwt.claim.sub', '', true);
+      insert into public.sightings (id, user_id, species_id, count, lat, lng, region_code, privacy, observed_at, review_status, location_name, notes) values
+        ('00000000-0000-4000-8000-000000120001', F, vu_sp, 1, 11.6789, 92.7123, g_region, 'public', now() - interval '2 days', 'verified', 'Secret Creek', 'under the bridge'),
+        ('00000000-0000-4000-8000-000000120002', F, vu_sp, 1, 11.5432, 92.6543, g_region, 'public', now() - interval '90 days', 'verified', 'Old Creek', '');
+      update public.platform_settings set value = '2' where key = 'sensitive_blur_decimals';
+      perform set_config('request.jwt.claims', claims_anon, true);
+      set local role anon;
+      select count(*) into n from public.public_points() p where p.species_id = vu_sp and p.lat = 11.7 and p.lng = 92.7;
+      select count(*) into n2 from public.public_observations() o where o.id = '00000000-0000-4000-8000-000000120001' and o.lat = 11.7 and o.location_name = '' and o.notes = '' and not o.precise;
+      r := r || jsonb_build_object('a','17 v12 sensitive','t','automatically sensitive species are generalised to 0.1° on public pages (even if a finer setting is saved)','ok', n >= 1 and n2 = 1,'d', n || ' points, ' || n2 || ' observations');
+      select count(*) into n from public.public_points() p where p.species_id = vu_sp and p.lat in (11.6789, 11.68);
+      r := r || jsonb_build_object('a','17 v12 sensitive','t','no finer public point for a sensitive species','ok', n = 0,'d', n || ' points');
+      reset role;
+      update public.platform_settings set value = '30' where key = 'sensitive_embargo_days';
+      perform set_config('request.jwt.claims', claims_anon, true);
+      set local role anon;
+      select count(*) into n from public.public_observations() o where o.id = '00000000-0000-4000-8000-000000120001';
+      select count(*) into n2 from public.public_observations() o where o.id = '00000000-0000-4000-8000-000000120002';
+      select count(*) into n3 from public.public_points() p where p.species_id = vu_sp and p.lat = 11.7 and p.lng = 92.7;
+      r := r || jsonb_build_object('a','17 v12 sensitive','t','embargo: recent records of sensitive species stay off public pages; older ones show','ok', n = 0 and n2 = 1 and n3 = 0,'d', n || ' recent / ' || n2 || ' older');
+      reset role;
+      update public.platform_settings set value = '0' where key = 'sensitive_embargo_days';
+      update public.platform_settings set value = '1' where key = 'sensitive_blur_decimals';
+
+      -- 17b Darwin Core export
+      perform set_config('request.jwt.claims', '', true); perform set_config('request.jwt.claim.sub', '', true);
+      insert into public.trips (id, user_id, region_code, protocol, survey_type, started_at, ended_at, duration_min, distance_km, observers, complete, status, lat, lng, location_name)
+      values ('00000000-0000-4000-8000-000000120a01', F, g_region, 'traveling', 'night', '2025-03-10 19:00+05:30', '2025-03-10 21:00+05:30', 120, 1.5, 2, true, 'completed', 11.61, 92.71, 'Chidiyatapu trail'),
+             ('00000000-0000-4000-8000-000000120a02', F, g_region, 'traveling', 'night', '2025-03-11 19:00+05:30', '2025-03-11 21:00+05:30', 60, 1, 1, true, 'completed', 11.62, 92.72, 'Private garden');
+      insert into public.sightings (id, trip_id, user_id, species_id, count, lat, lng, accuracy_m, region_code, privacy, observed_at, date_precision, review_status, mortality, location_name, notes) values
+        ('00000000-0000-4000-8000-000000120101', '00000000-0000-4000-8000-000000120a01', F, any_sp, 2, 11.612345, 92.712345, 8, g_region, 'public', '2025-03-10 19:30+05:30', 'day', 'verified', 'roadkill', 'Chidiyatapu trail', 'on the road'),
+        ('00000000-0000-4000-8000-000000120102', '00000000-0000-4000-8000-000000120a01', F, any_sp, 1, 11.623456, 92.723456, 5, g_region, 'restricted', '2025-03-10 20:00+05:30', 'day', 'verified', '', 'Hidden pond', 'near my house'),
+        ('00000000-0000-4000-8000-000000120103', '00000000-0000-4000-8000-000000120a02', F, any_sp, 1, 11.62, 92.72, 5, g_region, 'private', '2025-03-11 20:00+05:30', 'day', 'verified', '', '', ''),
+        ('00000000-0000-4000-8000-000000120104', null, F, ok_sp, 1, 11.63, 92.73, 5, g_region, 'public', '2025-03-12 10:00+05:30', 'day', 'pending', '', '', ''),
+        ('00000000-0000-4000-8000-000000120105', null, F, any_sp, 1, null, null, null, g_region, 'public', '2019-06-15 12:00+05:30', 'month', 'verified', '', '', ''),
+        ('00000000-0000-4000-8000-000000120106', null, F, any_sp, 1, null, null, null, g_region, 'public', '2012-06-15 12:00+05:30', 'year', 'verified', '', '', ''),
+        ('00000000-0000-4000-8000-000000120107', null, F, any_sp, 1, null, null, null, g_region, 'public', '2010-06-15 12:00+05:30', 'none', 'verified', '', '', '');
+      perform set_config('request.jwt.claims', json_build_object('sub', F, 'role', 'authenticated')::text, true);
+      perform set_config('request.jwt.claim.sub', F::text, true);
+      set local role authenticated;
+      begin
+        perform * from public.dwc_occurrences();
+        r := r || jsonb_build_object('a','17 v12 dwc','t','observers cannot run the Darwin Core export','ok', false,'d', 'allowed');
+      exception when others then r := r || jsonb_build_object('a','17 v12 dwc','t','observers cannot run the Darwin Core export','ok', true,'d', sqlerrm); end;
+      update public.profiles set data_license = 'CC0' where id = F;
+      begin
+        update public.profiles set data_license = 'GPL' where id = F;
+        r := r || jsonb_build_object('a','17 v12 dwc','t','only CC0 / CC-BY / CC-BY-NC licences','ok', false,'d', 'GPL accepted');
+      exception when others then r := r || jsonb_build_object('a','17 v12 dwc','t','only CC0 / CC-BY / CC-BY-NC licences','ok', true,'d', sqlerrm); end;
+      reset role;
+      perform set_config('request.jwt.claims', claims_anon, true);
+      set local role anon;
+      begin
+        perform * from public.dwc_events();
+        r := r || jsonb_build_object('a','17 v12 dwc','t','visitors cannot run the Darwin Core export','ok', false,'d', 'allowed');
+      exception when others then r := r || jsonb_build_object('a','17 v12 dwc','t','visitors cannot run the Darwin Core export','ok', true,'d', sqlerrm); end;
+      reset role;
+      perform set_config('request.jwt.claims', json_build_object('sub', RV, 'role', 'authenticated')::text, true);
+      perform set_config('request.jwt.claim.sub', RV::text, true);
+      set local role authenticated;
+      select to_jsonb(o) into j from public.dwc_occurrences(g_region, false, '2025-03-01', '2025-03-31', 5000, 0) o where o."occurrenceID" = 'urn:uuid:00000000-0000-4000-8000-000000120101';
+      r := r || jsonb_build_object('a','17 v12 dwc','t','occurrence row: IDs, basis, ISO date with time, taxonomy, count','ok',
+        j->>'eventID' = 'urn:uuid:00000000-0000-4000-8000-000000120a01' and j->>'basisOfRecord' = 'HumanObservation' and j->>'eventDate' = '2025-03-10T19:30+05:30'
+        and j->>'kingdom' = 'Animalia' and j->>'taxonRank' = 'species' and (j->>'individualCount')::int = 2 and j->>'occurrenceStatus' = 'present' and j->>'countryCode' = 'IN'
+        and j->>'geodeticDatum' = 'WGS84' and (j->>'decimalLatitude')::float8 = 11.612345 and j->>'scientificName' is not null, 'd', coalesce(j->>'eventDate', 'missing'));
+      r := r || jsonb_build_object('a','17 v12 dwc','t','recordedBy / rightsHolder are the username; licence is the recorder''s choice','ok',
+        j->>'recordedBy' = 'hwtest_field' and j->>'rightsHolder' = 'hwtest_field' and j->>'license' like '%publicdomain/zero%' and j::text not like '%example.invalid%' and j::text not like '%Test Field%', 'd', coalesce(j->>'license', ''));
+      r := r || jsonb_build_object('a','17 v12 dwc','t','effort and protocol from the checklist; road-kill in the remarks','ok',
+        j->>'samplingProtocol' like 'Night herping%complete checklist%' and j->>'samplingEffort' like '120 minutes; 1.5_ km; 2 observers' and j->>'occurrenceRemarks' like '%road-kill%' and j->>'vitality' = 'dead', 'd', coalesce(j->>'samplingEffort', ''));
+      select to_jsonb(o) into j from public.dwc_occurrences(g_region) o where o."occurrenceID" = 'urn:uuid:00000000-0000-4000-8000-000000120102';
+      r := r || jsonb_build_object('a','17 v12 dwc','t','restricted records: 0.1° coordinates, larger uncertainty, locality and notes withheld, dataGeneralizations','ok',
+        (j->>'decimalLatitude')::float8 = 11.6 and (j->>'decimalLongitude')::float8 = 92.7 and (j->>'coordinateUncertaintyInMeters')::int >= 7850
+        and j->>'locality' is null and coalesce(j->>'occurrenceRemarks', '') not like '%house%' and j->>'dataGeneralizations' like '%0.1 degree%', 'd', coalesce(j->>'dataGeneralizations', 'missing'));
+      select count(*) into n from public.dwc_occurrences() o where o."occurrenceID" in ('urn:uuid:00000000-0000-4000-8000-000000120103', 'urn:uuid:00000000-0000-4000-8000-000000120107');
+      r := r || jsonb_build_object('a','17 v12 dwc','t','private and undated records are never exported','ok', n = 0,'d', n || ' exported');
+      select count(*) into n from public.dwc_occurrences() o where o."occurrenceID" = 'urn:uuid:00000000-0000-4000-8000-000000120104';
+      select count(*) into n2 from public.dwc_occurrences(null, true) o where o."occurrenceID" = 'urn:uuid:00000000-0000-4000-8000-000000120104';
+      r := r || jsonb_build_object('a','17 v12 dwc','t','pending records only when asked for (verified + pending)','ok', n = 0 and n2 = 1,'d', n || ' / ' || n2);
+      select string_agg(o."eventDate", ',' order by o."eventDate") into v from public.dwc_occurrences() o
+       where o."occurrenceID" in ('urn:uuid:00000000-0000-4000-8000-000000120105', 'urn:uuid:00000000-0000-4000-8000-000000120106');
+      r := r || jsonb_build_object('a','17 v12 dwc','t','rough dates follow date_precision (YYYY-MM, YYYY)','ok', v = '2012,2019-06','d', coalesce(v, 'none'));
+      select count(*) into n from public.dwc_occurrences() o where o."scientificName" = (select scientific_name from public.species where id = vu_sp)
+         and o."decimalLatitude"::numeric <> round(o."decimalLatitude"::numeric, 1);
+      r := r || jsonb_build_object('a','17 v12 dwc','t','sensitive species are generalised in the export too','ok', n = 0,'d', n || ' precise rows');
+      select to_jsonb(e) into j from public.dwc_events(g_region) e where e."eventID" = 'urn:uuid:00000000-0000-4000-8000-000000120a01';
+      select count(*) into n from public.dwc_events() e where e."eventID" = 'urn:uuid:00000000-0000-4000-8000-000000120a02';
+      r := r || jsonb_build_object('a','17 v12 dwc','t','complete checklists become events (interval date, effort); lists with private records are left out','ok',
+        j->>'eventDate' = '2025-03-10T19:00+05:30/2025-03-10T21:00+05:30' and j->>'sampleSizeUnit' = 'minute' and (j->>'decimalLatitude')::float8 = 11.6 and n = 0, 'd', coalesce(j->>'eventDate', 'missing'));
+      reset role;
+
+      -- 17c review flags
+      perform set_config('request.jwt.claims', '', true); perform set_config('request.jwt.claim.sub', '', true);
+      insert into public.sightings (id, user_id, species_id, count, lat, lng, region_code, observed_at, review_status)
+        select ('00000000-0000-4000-8000-0000001202' || lpad(i::text, 2, '0'))::uuid, F, 'hwtest-flag-sp', 1, 11.6, 92.7, g_region, ('2025-03-' || lpad(i::text, 2, '0') || ' 10:00+05:30')::timestamptz, 'verified'
+        from generate_series(1, 12) i;
+      insert into public.sightings (id, user_id, species_id, count, lat, lng, region_code, observed_at, review_status) values
+        ('00000000-0000-4000-8000-000000120301', F, 'hwtest-flag-sp', 1, 11.6, 92.7, g_region, '2025-09-10 10:00+05:30', 'pending'),
+        ('00000000-0000-4000-8000-000000120302', F, 'hwtest-flag-sp', 60, 11.6, 92.7, g_region, '2025-03-20 10:00+05:30', 'pending'),
+        ('00000000-0000-4000-8000-000000120303', F, any_sp, 1, 20.0, 80.0, g_region, '2025-03-20 10:00+05:30', 'pending'),
+        ('00000000-0000-4000-8000-000000120304', F, vu_sp, 1, 11.6, 92.7, g_region, '2025-03-20 10:00+05:30', 'pending'),
+        ('00000000-0000-4000-8000-000000120305', F, any_sp, 1, 11.6, 92.7, g_region, '1850-03-20 10:00+05:30', 'pending');
+      perform set_config('request.jwt.claims', json_build_object('sub', RV, 'role', 'authenticated')::text, true);
+      perform set_config('request.jwt.claim.sub', RV::text, true);
+      set local role authenticated;
+      select coalesce(jsonb_object_agg(f.sighting_id::text, to_jsonb(f.flags)), '{}') into j from public.review_flags('pending', g_region) f;
+      r := r || jsonb_build_object('a','17 v12 flags','t','species not on the region''s checklist is flagged','ok', coalesce(j->'00000000-0000-4000-8000-000000120301' ? 'not_on_checklist', false),'d', coalesce((j->'00000000-0000-4000-8000-000000120301')::text, 'none'));
+      r := r || jsonb_build_object('a','17 v12 flags','t','month never recorded before (≥ 10 records) is flagged; usual month is not','ok',
+        coalesce(j->'00000000-0000-4000-8000-000000120301' ? 'outside_months', false) and not coalesce(j->'00000000-0000-4000-8000-000000120302' ? 'outside_months', false),'d', '');
+      r := r || jsonb_build_object('a','17 v12 flags','t','much higher count than usual is flagged','ok', coalesce(j->'00000000-0000-4000-8000-000000120302' ? 'high_count', false),'d', coalesce((j->'00000000-0000-4000-8000-000000120302')::text, 'none'));
+      r := r || jsonb_build_object('a','17 v12 flags','t','location far from the pack''s islands / districts is flagged','ok', coalesce(j->'00000000-0000-4000-8000-000000120303' ? 'far_from_region', false),'d', coalesce((j->'00000000-0000-4000-8000-000000120303')::text, 'none'));
+      r := r || jsonb_build_object('a','17 v12 flags','t','sensitive / threatened species without a photo is flagged','ok', coalesce(j->'00000000-0000-4000-8000-000000120304' ? 'rare_no_photo', false),'d', coalesce((j->'00000000-0000-4000-8000-000000120304')::text, 'none'));
+      r := r || jsonb_build_object('a','17 v12 flags','t','a date before 1900 is flagged','ok', coalesce(j->'00000000-0000-4000-8000-000000120305' ? 'bad_date', false),'d', '');
+      r := r || jsonb_build_object('a','17 v12 flags','t','an ordinary record carries no flag','ok', not (j ? '00000000-0000-4000-8000-000000120104'),'d', coalesce((j->'00000000-0000-4000-8000-000000120104')::text, 'no flags'));
+      reset role;
+      perform set_config('request.jwt.claims', json_build_object('sub', F, 'role', 'authenticated')::text, true);
+      perform set_config('request.jwt.claim.sub', F::text, true);
+      set local role authenticated;
+      begin
+        perform * from public.review_flags();
+        r := r || jsonb_build_object('a','17 v12 flags','t','observers cannot list the review flags','ok', false,'d', 'allowed');
+      exception when others then r := r || jsonb_build_object('a','17 v12 flags','t','observers cannot list the review flags','ok', true,'d', sqlerrm); end;
+      select 'high_count' = any(public.sighting_flags('00000000-0000-4000-8000-000000120302')) into b;
+      r := r || jsonb_build_object('a','17 v12 flags','t','observers see the flags of their own record','ok', coalesce(b, false),'d', '');
+      reset role;
+
+      -- 17d two-reviewer agreement (record 120304: a VU species)
+      perform set_config('request.jwt.claims', json_build_object('sub', RV, 'role', 'authenticated')::text, true);
+      perform set_config('request.jwt.claim.sub', RV::text, true);
+      set local role authenticated;
+      perform public.review_observation('00000000-0000-4000-8000-000000120304', 'verify', null, '');
+      select review_status = 'pending' and first_verified_by = RV into b from public.sightings where id = '00000000-0000-4000-8000-000000120304';
+      r := r || jsonb_build_object('a','17 v12 two reviewers','t','threatened species: the first verification waits for a second reviewer','ok', coalesce(b, false),'d', '');
+      begin
+        perform public.review_observation('00000000-0000-4000-8000-000000120304', 'verify', null, '');
+        r := r || jsonb_build_object('a','17 v12 two reviewers','t','the same reviewer cannot verify twice','ok', false,'d', 'verified');
+      exception when others then r := r || jsonb_build_object('a','17 v12 two reviewers','t','the same reviewer cannot verify twice','ok', true,'d', sqlerrm); end;
+      begin
+        update public.sightings set review_status = 'verified' where id = '00000000-0000-4000-8000-000000120304';
+        r := r || jsonb_build_object('a','17 v12 two reviewers','t','a direct status change cannot skip the second reviewer','ok', false,'d', 'verified');
+      exception when others then r := r || jsonb_build_object('a','17 v12 two reviewers','t','a direct status change cannot skip the second reviewer','ok', true,'d', sqlerrm); end;
+      reset role;
+      perform set_config('request.jwt.claims', json_build_object('sub', AD, 'role', 'authenticated')::text, true);
+      perform set_config('request.jwt.claim.sub', AD::text, true);
+      set local role authenticated;
+      perform public.review_observation('00000000-0000-4000-8000-000000120304', 'verify', null, 'Agree');
+      select review_status = 'verified' and first_verified_by = RV and reviewed_by = AD into b from public.sightings where id = '00000000-0000-4000-8000-000000120304';
+      select count(*) into n from public.observation_reviews where sighting_id = '00000000-0000-4000-8000-000000120304' and action = 'verify';
+      r := r || jsonb_build_object('a','17 v12 two reviewers','t','a second, different reviewer makes it verified (both steps in the history)','ok', coalesce(b, false) and n = 2,'d', n || ' verifications');
+      reset role;
+      perform set_config('request.jwt.claims', json_build_object('sub', F, 'role', 'authenticated')::text, true);
+      perform set_config('request.jwt.claim.sub', F::text, true);
+      set local role authenticated;
+      update public.sightings set count = 2, first_verified_by = F where id = '00000000-0000-4000-8000-000000120304';
+      select review_status = 'pending' and first_verified_by is null into b from public.sightings where id = '00000000-0000-4000-8000-000000120304';
+      r := r || jsonb_build_object('a','17 v12 two reviewers','t','an observer''s edit re-opens review and clears the first verification','ok', coalesce(b, false),'d', '');
+
+      -- 17e taxonomy: original name, synonyms, merge / split
+      insert into public.sightings (id, user_id, species_id, count, region_code, observed_at) values ('00000000-0000-4000-8000-000000120401', F, 'hwtest-merge-a', 1, g_region, now() - interval '1 day');
+      update public.sightings set notes = 'seen well' where id = '00000000-0000-4000-8000-000000120401';
+      select original_scientific_name = 'Oldus nomen' and taxonomy_version is not distinct from coalesce((select nullif(pack_note, '') from public.regions where code = g_region), nullif(public.setting('taxonomy_version') #>> '{}', ''))
+        into b from public.sightings where id = '00000000-0000-4000-8000-000000120401';
+      r := r || jsonb_build_object('a','17 v12 taxonomy','t','each record keeps the name it was entered as and the checklist version','ok', coalesce(b, false),'d', '');
+      begin
+        insert into public.species_synonyms (synonym, species_id) values ('Fakeus synonymus', any_sp);
+        r := r || jsonb_build_object('a','17 v12 taxonomy','t','observers cannot add synonyms','ok', false,'d', 'added');
+      exception when others then r := r || jsonb_build_object('a','17 v12 taxonomy','t','observers cannot add synonyms','ok', true,'d', sqlerrm); end;
+      begin
+        perform public.admin_retaxon('hwtest-merge-a', 'hwtest-merge-b');
+        r := r || jsonb_build_object('a','17 v12 taxonomy','t','observers cannot merge species','ok', false,'d', 'merged');
+      exception when others then r := r || jsonb_build_object('a','17 v12 taxonomy','t','observers cannot merge species','ok', true,'d', sqlerrm); end;
+      reset role;
+      perform set_config('request.jwt.claims', claims_anon, true);
+      set local role anon;
+      select count(*) into n from public.species_synonyms;
+      select count(*) into n2 from public.resolve_species_name('ingerana  charlesdarwini') x where x.species_id = 'minervarya-charlesdarwini';
+      r := r || jsonb_build_object('a','17 v12 taxonomy','t','GBIF-check synonyms are seeded and resolve to the pack name','ok',
+        n >= 3 and (n2 = 1 or not exists (select 1 from public.species_index where id = 'minervarya-charlesdarwini')),'d', n || ' synonyms');
+      reset role;
+      perform set_config('request.jwt.claims', json_build_object('sub', RV, 'role', 'authenticated')::text, true);
+      perform set_config('request.jwt.claim.sub', RV::text, true);
+      set local role authenticated;
+      begin
+        perform public.admin_retaxon('hwtest-merge-a', 'hwtest-merge-b');
+        r := r || jsonb_build_object('a','17 v12 taxonomy','t','reviewers cannot merge species (Admin only)','ok', false,'d', 'merged');
+      exception when others then r := r || jsonb_build_object('a','17 v12 taxonomy','t','reviewers cannot merge species (Admin only)','ok', true,'d', sqlerrm); end;
+      reset role;
+      perform set_config('request.jwt.claims', json_build_object('sub', AD, 'role', 'authenticated')::text, true);
+      perform set_config('request.jwt.claim.sub', AD::text, true);
+      set local role authenticated;
+      select public.admin_retaxon('hwtest-merge-a', 'hwtest-merge-b', 'merge', null, 'Revision 2026') into j;
+      select species_id = 'hwtest-merge-b' and original_species_id = 'hwtest-merge-a' and original_scientific_name = 'Oldus nomen' into b from public.sightings where id = '00000000-0000-4000-8000-000000120401';
+      r := r || jsonb_build_object('a','17 v12 taxonomy','t','merge moves the records and keeps the original identification','ok', coalesce(b, false) and (j->>'observations')::int = 1,'d', j::text);
+      select count(*) into n from public.observation_reviews where sighting_id = '00000000-0000-4000-8000-000000120401' and action = 'taxon_change' and to_species_id = 'hwtest-merge-b';
+      select count(*) into n2 from public.audit_log where tbl = 'species' and action = 'MERGE' and row_key = 'hwtest-merge-a';
+      r := r || jsonb_build_object('a','17 v12 taxonomy','t','merge is written to the review history and the audit log','ok', n = 1 and n2 = 1,'d', n || ' / ' || n2);
+      select (select count(*) from public.species_synonyms where synonym = 'Oldus nomen' and species_id = 'hwtest-merge-b') = 1
+         and (select not published from public.species where id = 'hwtest-merge-a')
+         and exists (select 1 from public.checklist where region_code = g_region and species_id = 'hwtest-merge-b')
+         and not exists (select 1 from public.checklist where species_id = 'hwtest-merge-a') into b;
+      r := r || jsonb_build_object('a','17 v12 taxonomy','t','merge: old name becomes a synonym, old species unpublished, checklists follow','ok', coalesce(b, false),'d', '');
+      select public.admin_retaxon('hwtest-merge-b', 'hwtest-flag-sp', 'split', 'IN-AN-NI', '') into j;
+      select species_id = 'hwtest-merge-b' into b from public.sightings where id = '00000000-0000-4000-8000-000000120401';
+      r := r || jsonb_build_object('a','17 v12 taxonomy','t','split moves only the records inside the chosen region','ok', coalesce(b, false) and (j->>'observations')::int = 0,'d', j::text);
+      reset role;
+    exception when others then reset role; r := r || jsonb_build_object('a','17 v12','t','v12 checks','ok', false,'d', sqlerrm); end;
 
     raise exception 'HW_SELFTEST_DONE';
   exception when others then

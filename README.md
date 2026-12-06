@@ -40,10 +40,14 @@ A **pack** is the checklist of a country, state, district, island or any area. A
 
 Statuses: **Pending review · Verified · Needs identification · More information required · Rejected.** Every reviewer action is stored in `observation_reviews` (append-only) and the observer sees it in the app. **The original identification is never overwritten**: `original_species_id` / `original_species_text` are set when the record is created and can’t be changed. If an observer edits the species, count, place, time, evidence or life stage of a reviewed record, it goes back to *Pending*. Verified records can’t be deleted by the observer.
 
+**Two-reviewer agreement.** Records of sensitive species and of IUCN CR/EN/VU species (setting `two_reviewer_rule`: `{"enabled", "sensitive", "iucn": [...], "species": [...]}`) become *Verified* only when two different reviewers verify the same identification. The first verification keeps the record *Pending* and stores `first_verified_by`; the same reviewer cannot verify it twice, and a direct status change through the API is refused. Both steps are in `observation_reviews`.
+
+**Review flags** (`review_flags(status, region)`, `sighting_flags(id)`): not on the checklist of the record’s region · outside the months recorded for the species there (with ≥ 10 records) · count much higher than usual · sensitive or threatened species without a photo · far from every island/district centre of the pack (setting `flag_far_km`, default 60) · date in the future or before 1900. Shown as badges in the dashboard review queue, with a *Flagged* filter.
+
 ### Privacy
 
 - *Public*: on the public map. *Restricted*: counted in statistics, exact point hidden from the public. *Private*: only the observer and reviewers.
-- **Sensitive species** are always blurred on public maps (precision set by the Admin, default ~10 km), whatever the observer chooses.
+- **Sensitive species** are always blurred on public maps to 0.1° (~11 km; the Admin may choose coarser, never finer), whatever the observer chooses; their place names and notes are hidden too. A species is sensitive automatically when its IUCN category is CR, EN or VU or it is marked *trade risk*; the Admin can override either way (`species.sensitive_override`, dashboard → Taxonomy). With the setting `sensitive_embargo_days` > 0 their records stay off every public page (map points, Explore, friends’ feed, Darwin Core export) until that many days after the observation date.
 
 ### GPS accuracy
 
@@ -64,9 +68,12 @@ Everything is written to the phone first (localStorage, IndexedDB and the Cache 
 | Regions & checklists | `regions` (country, state, UT, district, island, region, protected area; with centre coordinates), `checklist` |
 | Field data | `trips` (sessions), `track_points`, `sightings` (observations), `photos` |
 | Review | `observation_reviews`, `reviewer_submissions` (proposals) |
+| Taxonomy changes | `species_synonyms` (seeded from `data/synonyms.json`); `sightings.original_scientific_name` and `taxonomy_version` keep the name each record was entered as |
 | Platform | `platform_settings`, `audit_log`, `feedback`, `pack_prices`, `entitlements`, `orders` |
 
 Security is row-level security plus triggers; the apps hold only the public key. Every record belongs to the account that made it: users can read only their own sessions, observations, GPS points, photos and profile; `user_id` can never be changed after saving; reviewers can read and review everyone’s records but only the Admin can delete them. Records waiting on a shared phone are tagged with their owner and upload only for that account. Public pages and the leaderboard show usernames only. Public data comes through `public_stats`, `public_points`, `public_observations` and `public_leaderboard`, which apply the privacy rules.
+
+**Schema v12 (data publishing).** `dwc_occurrences(pack, include_pending, from, to, limit, offset)` and `dwc_events(pack, from, to, limit, offset)` return Darwin Core rows for GBIF (reviewers and the Admin only): verified (optionally also pending) public and restricted records, never private ones, never undated ones; restricted records and sensitive species are generalised to 0.1° with a larger `coordinateUncertaintyInMeters` and `dataGeneralizations`; `recordedBy`/`rightsHolder` are usernames; `license` is each recorder’s choice (`profiles.data_license`: CC0, CC-BY (default) or CC-BY-NC). `admin_retaxon(from, to, 'merge'|'split', region, note)` moves records between species for taxonomy changes (original identification kept, a `taxon_change` entry in each record’s review history, audit log). `resolve_species_name(name)` matches scientific names, common names and synonyms.
 
 ## Install as an app
 
@@ -91,10 +98,12 @@ An EST-style operations dashboard built on the shadcn **App1** layout: a collaps
 - **Checklists.** Reviewers add species and set status; only the Admin removes. Paste a published list, copy another region, export CSV.
 - **Species media.** Admin and reviewers add **photos, videos, calls (audio) and research papers** to any species: upload a file (stored in the `species` bucket, up to 50 MB) or paste a link (YouTube, publisher, DOI), with title, credit, licence, caption, full reference and year. Table `species_media`; photos, videos and calls follow the pack rules, papers are public. Reviewers can remove their own items; the Admin can remove any.
 - **Species.** Admin: full editing incl. taxonomy (genus, order, group, authority) and bulk import. Reviewers: *Annotate* (distribution, habitat, endemic, IUCN, sensitive, reference photos, references).
+- **Darwin Core** (reviewers and Admin): export for GBIF: `occurrence.txt` and `event.txt` (tab-separated) with `meta.xml` and an `eml.xml` template, as one zip ready to upload to an IPT. Filters: pack, dates, verified only or verified + pending.
+- **Taxonomy** (Admin; reviewers read-only): sensitive species (reason, trade risk, override, two-reviewer rule), synonyms, and merge / split of species.
 - **Proposals / Approvals.** Reviewers propose new species, taxonomy changes, regional checklists and reference photos; the Admin approves (applied automatically) or rejects with a note.
 - **Regions** (Admin): add districts, islands, protected areas, with centre coordinates.
 - **Users** (Admin): assign or revoke Reviewer, suspend, approve reviewer applications, grant packs. The Admin role is shown as *Admin (owner)* and can’t be assigned.
-- **Settings** (Admin): paid packs on/off, default privacy, sensitive-species precision, **full export** (Excel or JSON backup), ownership info.
+- **Settings** (Admin): paid packs on/off, default privacy, sensitive-species precision and embargo, two-reviewer rule, **full export** (Excel or JSON backup), ownership info.
 - **Road-kill, Map, Feedback, Audit log, Packs & pricing, Public report.**
 
 ```bash
@@ -133,7 +142,7 @@ dashboard/       its committed production build (served at /dashboard/)
 sw.js            offline cache (app shell + map tiles)
 supabase/schema.sql                       tables, RLS, views, RPCs, storage buckets
 supabase/seed.sql                         generated: node scripts/build-seed.mjs
-supabase/tests/selftest.sql               92 checks with simulated users (rolled back)
+supabase/tests/selftest.sql               194 checks with simulated users (rolled back)
 tests/local-supabase/                     a small local stand-in for Supabase used for end-to-end tests
 supabase/functions/create-order           prices the cart server-side, creates the Razorpay order
 supabase/functions/razorpay-webhook       verifies the payment, writes entitlements
@@ -154,7 +163,7 @@ The tests use a local PostgreSQL 16: load `tests/local-supabase/supabase-stub.sq
   3. Actions → **Supabase setup (database + backend)** → Run workflow.
 - **Option B, SQL Editor:** open `supabase/setup.sql` (schema + catalogue in one file), paste it into Supabase → SQL Editor, and Run.
 
-**Test it.** Paste `supabase/tests/selftest.sql` into the SQL Editor and Run. It runs 92 checks with simulated users: accounts, the sole-Admin rule, sessions, track points, photos, privacy, the review workflow (original ID kept, history, verified records protected), reviewer proposals, purchases and live updates. All its test data is rolled back, so your real data is never touched. Every row should show `ok = true`. The GitHub Action runs the same test after each setup.
+**Test it.** Paste `supabase/tests/selftest.sql` into the SQL Editor and Run. It runs 194 checks with simulated users: accounts, the sole-Admin rule, sessions, track points, photos, privacy, the review workflow (original ID kept, history, verified records protected), reviewer proposals, purchases and live updates. All its test data is rolled back, so your real data is never touched. Every row should show `ok = true`. The GitHub Action runs the same test after each setup.
 
 **2. Auth settings.** In Supabase → Authentication:
 - **URL Configuration → Site URL:** `https://sumit3850.github.io/Herp/app.html`.
@@ -168,6 +177,41 @@ The tests use a local PostgreSQL 16: load `tests/local-supabase/supabase-stub.sq
 1. Add the secrets `SUPABASE_ACCESS_TOKEN` (supabase.com → Account → Access Tokens), `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET` and `RAZORPAY_WEBHOOK_SECRET`.
 2. Re-run the workflow. It deploys `create-order` and `razorpay-webhook` and sets the function secrets.
 3. In Razorpay → Settings → Webhooks, add `https://xjsigggtlxsscivwgzzl.functions.supabase.co/razorpay-webhook` for the events `payment.captured` and `refund.processed`.
+
+## Backups and restore
+
+Supabase keeps its own daily backups (Project → Database → Backups). In addition, `.github/workflows/backup.yml` runs **every Sunday** (and on demand: Actions → *Database backup (encrypted)* → Run workflow). It uses the same `SUPABASE_DB_URL` secret as the setup workflow plus **`BACKUP_PASSPHRASE`** (a long random passphrase; keep a copy in a password manager: without it the backup cannot be opened). It uploads one encrypted artifact, kept for **90 days**, containing:
+
+- `herpwatch-public.dump`: `pg_dump --format=custom --schema=public` (all HerpWatch tables, data, functions and policies);
+- `auth_users.csv`: account ids, e-mails and sign-up metadata (no passwords);
+- `storage_objects.csv`: the list of photo / media files in Storage (the files stay in Supabase Storage);
+- `row_counts.txt`: rows per table, to check a restore.
+
+The workflow never prints secrets and refuses to upload an unencrypted backup (artifacts can be downloaded by anyone who can read the repository).
+
+**Restore** (needs `psql` / `pg_restore` 17 or newer, and `gpg`):
+
+1. Download the artifact (Actions → the backup run → Artifacts), unzip it, then decrypt and unpack:
+   ```bash
+   gpg --decrypt herpwatch-backup-YYYYMMDD-HHMM.tar.gpg > backup.tar && mkdir backup && tar -C backup -xf backup.tar
+   ```
+2. **Into a new, empty Supabase project:** recreate the accounts first (users then set a new password with *Reset password*):
+   ```bash
+   psql "$TARGET_DB_URL" <<'SQL'
+   create temp table _u (id uuid, email text, raw_user_meta_data jsonb, created_at timestamptz, email_confirmed_at timestamptz, last_sign_in_at timestamptz);
+   \copy _u from 'backup/auth_users.csv' csv header
+   insert into auth.users (instance_id, id, aud, role, email, raw_user_meta_data, created_at, email_confirmed_at)
+     select '00000000-0000-0000-0000-000000000000', id, 'authenticated', 'authenticated', email, raw_user_meta_data, created_at, email_confirmed_at
+     from _u on conflict (id) do nothing;
+   SQL
+   ```
+   then restore the schema and data, and re-run the setup (idempotent: it re-creates the triggers on `auth.users`, grants and storage buckets):
+   ```bash
+   pg_restore --no-owner --no-privileges -d "$TARGET_DB_URL" backup/herpwatch-public.dump   # "schema public already exists" is expected
+   psql "$TARGET_DB_URL" -v ON_ERROR_STOP=1 -f supabase/setup.sql
+   ```
+3. **Into the same project after partial data loss:** restore single tables with `pg_restore --data-only --table=<name>` into an emptied table, or restore everything into a new project (step 2) and copy back what is missing.
+4. Compare row counts with `backup/row_counts.txt`, then run `supabase/tests/selftest.sql`. If the Storage bucket was lost too, `storage_objects.csv` lists the files that were there.
 
 ## Before publishing: verify the data
 

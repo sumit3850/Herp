@@ -424,7 +424,7 @@ async function startSession() {
 
 // ═════════════════════════ the checklist (recording) ═════════════════════════
 // One entry per species, like a printed checklist: − count + · X (present, not counted) · H (heard) · ✎ details
-const REC = { q: '', flt: 'all' };
+const REC = { q: '', flt: 'all', cat: '', mode: 'live' };   // mode: live animals or the road-killed section
 function elapsed(s) {
   const end = s.status === 'paused' ? new Date(s.paused_at) : new Date();
   return end - new Date(s.started_at) - (s.paused_ms || 0);
@@ -442,33 +442,40 @@ function onSessionFix(f) {
   }
   paintLive(s, f);
 }
-const entryOf = (s, key) => s.observations.find((o) => (o.species_id || 'x:' + o.species_text) === key);
+const keyOf = (o) => o.species_id || 'x:' + o.species_text;
+const entryOf = (s, key) => s.observations.find((o) => keyOf(o) === key && o.mortality !== 'roadkill');
+const rkOf = (s, key) => s.observations.filter((o) => keyOf(o) === key && o.mortality === 'roadkill');
 function renderChecklist() {
   const s = SES(); if (!s) return renderSubmit();
   Geo.start(onSessionFix);
   document.body.classList.add('recording');
   const el = $('sub');
+  const rkN = s.observations.filter((o) => o.mortality === 'roadkill').length;
   el.innerHTML = `
-    <div class="ses-top">
-      <button class="ses-ic" id="r-mapbtn" aria-label="Map">${I('map')}</button>
-      <b class="mono" id="r-timer">${mmss(elapsed(s))}</b><b class="mono" id="r-km">${dist(U.trackKm(s.track))}</b><span class="acc" id="r-gps">GPS…</span>
-      <button class="ses-loc" id="r-loc">${I('map-pin')}<span id="r-locname">${esc(s.location_name || regionName(s.island_code || s.district_code || s.state_code) || 'Locating…')}</span></button>
+    <div class="rectop">
+      <div class="rt1">
+        <b class="mono" id="r-timer">${mmss(elapsed(s))}</b><b class="mono" id="r-km">${dist(U.trackKm(s.track))}</b><span class="acc" id="r-gps">GPS…</span>
+        <button class="ses-loc" id="r-loc">${I('map-pin')}<span id="r-locname">${esc(s.location_name || regionName(s.island_code || s.district_code || s.state_code) || 'Locating…')}</span></button>
+        <button class="btn primary rt-stop" id="r-stop">Stop</button>
+      </div>
+      <div class="rt2">
+        <div class="seg2" id="r-mode" role="tablist"><button data-m="live" class="${REC.mode === 'live' ? 'on' : ''}">Seen <span id="r-sum">0</span></button><button data-m="rk" class="${REC.mode === 'rk' ? 'on rk' : ''}">Road-killed <span id="r-rksum">${rkN}</span></button></div>
+        <span class="grow"></span>
+        <button class="ses-ic" id="r-mapbtn" aria-label="Map">${I('map')}</button>
+        <button class="ses-ic" id="r-notes" aria-label="Checklist comments">${I('message-square')}${s.notes ? '<i class="dotmark"></i>' : ''}</button>
+        <button class="ses-ic" id="r-pause" aria-label="${s.status === 'active' ? 'Pause' : 'Resume'}">${I(s.status === 'active' ? 'pause' : 'play')}</button>
+        <button class="ses-ic ${document.documentElement.classList.contains('nightred') ? 'on' : ''}" id="r-night" aria-label="Red night mode" title="Red night mode: keeps your night vision">${I('moon')}</button>
+      </div>
+      <div class="cats mini" id="r-cats"></div>
+      <div class="row2"><input type="search" id="r-q" placeholder="Find a species" aria-label="Find a species" value="${esc(REC.q)}" autocomplete="off">
+        <button class="chip" id="r-mine" aria-pressed="${REC.flt === 'on'}">Only mine</button></div>
+      <button class="addq hidden" id="r-addq"></button>
+      <p class="rk-note ${REC.mode === 'rk' ? '' : 'hidden'}" id="r-rknote">Tap the number once for each dead animal. Each gets its own GPS point.</p>
     </div>
     <div id="recmap" class="hidden"></div>
-    <div class="lbar">
-      <div class="row2"><input type="search" id="r-q" placeholder="Find a species" aria-label="Find a species" value="${esc(REC.q)}" autocomplete="off">
-        <button class="chip" id="r-mine" aria-pressed="${REC.flt === 'on'}"><span id="r-sum">0</span> on my list</button></div>
-      <button class="addq hidden" id="r-addq"></button>
-    </div>
-    <div id="rows"><div class="empty">Loading the checklist…</div></div>
-    <p class="tiny muted" style="margin-top:10px">Tap a species to add one. Tap its number to change it, mark it heard, or add photos. Tags: ${Object.entries(TAGS).map(([k, v]) => `<b>${k}</b> ${esc(v.toLowerCase())}`).join(' · ')}.</p>
-    <div class="ses-bar">
-      <button class="ses-ic" id="r-notes" aria-label="Checklist comments">${I('message-square')}${s.notes ? '<i class="dotmark"></i>' : ''}</button>
-      <button class="ses-ic" id="r-pause" aria-label="${s.status === 'active' ? 'Pause' : 'Resume'}">${I(s.status === 'active' ? 'pause' : 'play')}</button>
-      <button class="ses-ic ${document.documentElement.classList.contains('nightred') ? 'on' : ''}" id="r-night" aria-label="Red night mode" title="Red night mode: keeps your night vision">${I('moon')}</button>
-      <span class="grow"></span>
-      <button class="btn primary ses-stop" id="r-stop">Stop</button>
-    </div>`;
+    <div id="rows" class="${REC.mode === 'rk' ? 'rkmode' : ''}"><div class="empty">Loading the checklist…</div></div>
+    <p class="tiny muted rechint">Tap the number to add one. Tap a name to change the count, mark it heard, add photos or remove it.</p>`;
+  $('r-mode').onclick = (e) => { const b = e.target.closest('[data-m]'); if (!b || b.dataset.m === REC.mode) return; REC.mode = b.dataset.m; renderChecklist(); };
   $('r-q').oninput = (e) => { REC.q = e.target.value; applyFilter(); };
   $('r-mine').onclick = () => { REC.flt = REC.flt === 'on' ? 'all' : 'on'; $('r-mine').setAttribute('aria-pressed', REC.flt === 'on'); applyFilter(); };
   $('r-addq').onclick = () => {   // a name that is not on the pack: add it as typed (a reviewer can identify it later)
@@ -512,6 +519,7 @@ function paintRows() {
     h += `<div class="fam" data-fam="1"><span>Additional species</span><small>added on this checklist</small></div>`;
     for (const o of extra) { const sp = o.species_id && byId(o.species_id); h += rowHtml(o.species_id || 'x:' + o.species_text, '', sp ? sp.common : o.species_text, sp ? sp.sci : '', ''); }
   }
+  paintRecCats(entries);
   box.innerHTML = h || `<div class="empty">This pack has no species yet. Open <b>Me → Packs</b> to download one, or add species below.</div>`;
   for (const r of box.querySelectorAll('.sr')) paintRow(r);
   applyFilter(); paintSum();
@@ -519,29 +527,47 @@ function paintRows() {
 }
 function rowHtml(key, n, common, sci, tag) {
   const sp = byId(key);
-  return `<div class="sr ${isEnd(tag) ? 'end' : ''}" data-key="${esc(key)}" data-end="${isEnd(tag) ? 1 : 0}" data-text="${esc(`${common} ${sci} ${sp?.family || ''}`.toLowerCase())}">
-    <button class="sr-tap" aria-label="Add one ${esc(common)}"><b>${esc(common)}</b>${tag ? `<span class="tag" title="${esc(TAGS[tag] || '')}">${esc(tag)}</span>` : ''}${sp?.venom === 'venomous' ? `<span class="vtag" title="Venomous: do not handle">${I('triangle-alert')}</span>` : ''}<i>${esc(sci)}</i></button>
-    <button class="sr-cnt" aria-label="Change the number">+</button></div>`;
+  return `<div class="sr ${isEnd(tag) ? 'end' : ''}" data-key="${esc(key)}" data-cat="${sp ? catOf(sp) : ''}" data-end="${isEnd(tag) ? 1 : 0}" data-text="${esc(`${common} ${sci} ${sp?.family || ''}`.toLowerCase())}">
+    <button class="sr-tap" aria-label="${esc(common)}: details and count"><b>${esc(common)}</b>${tag ? `<span class="tag" title="${esc(TAGS[tag] || '')}">${esc(tag)}</span>` : ''}${sp?.venom === 'venomous' ? `<span class="vtag" title="Venomous: do not handle">${I('triangle-alert')}</span>` : ''}<i>${esc(sci)}</i></button>
+    <button class="sr-cnt" aria-label="Add one">+</button></div>`;
+}
+/** category filter above the checklist (only the categories this pack has) */
+function paintRecCats(entries) {
+  const box = $('r-cats'); if (!box) return;
+  const n = {}; for (const e of entries) { const c = catOf(e); n[c] = (n[c] || 0) + 1; }
+  if (REC.cat && !n[REC.cat]) REC.cat = '';
+  box.innerHTML = [['', 'All', entries.length], ...Object.entries(CATS).filter(([k]) => n[k]).map(([k, l]) => [k, l, n[k]])]
+    .map(([k, l, c]) => `<button class="cat ${REC.cat === k ? 'on' : ''}" data-cat="${k}" aria-pressed="${REC.cat === k}"><span class="ci">${k ? catIcon(k) : `<b class="allnum">${c}</b>`}</span><span class="cl">${l}</span></button>`).join('');
+  box.onclick = (e) => { const b = e.target.closest('[data-cat]'); if (!b) return; REC.cat = b.dataset.cat; box.querySelectorAll('.cat').forEach((x) => { x.classList.toggle('on', x === b); x.setAttribute('aria-pressed', x === b); }); applyFilter(); };
 }
 function paintRow(r) {
-  const s = SES(); const o = s && entryOf(s, r.dataset.key);
+  const s = SES(); if (!s) return;
   const c = r.querySelector('.sr-cnt');
+  if (REC.mode === 'rk') {
+    const n = rkOf(s, r.dataset.key).length;
+    r.classList.toggle('on', n > 0); r.classList.remove('heard');
+    c.textContent = n ? String(n) : '+'; c.classList.toggle('has', n > 0);
+    return;
+  }
+  const o = entryOf(s, r.dataset.key);
   r.classList.toggle('on', !!o); r.classList.toggle('heard', !!o && o.evidence === 'call');
   c.textContent = !o ? '+' : o._x ? 'X' : String(o.count);
   c.classList.toggle('has', !!o);
 }
 function paintSum() {
   const s = SES(); if (!s || !$('r-sum')) return;
-  $('r-sum').textContent = s.observations.length;
+  $('r-sum').textContent = new Set(s.observations.filter((o) => o.mortality !== 'roadkill').map(keyOf)).size;
+  $('r-rksum').textContent = s.observations.filter((o) => o.mortality === 'roadkill').length;
 }
 function applyFilter() {
   const box = $('rows'); if (!box) return;
   const s = SES(), q = REC.q.trim().toLowerCase();
+  const mine = (key) => (REC.mode === 'rk' ? rkOf(s, key).length > 0 : !!entryOf(s, key));
   let last = null, any = false;
   for (const r of box.children) {
     if (r.dataset.fam) { if (last) last.hidden = !any; last = r; any = false; continue; }
     if (!r.classList.contains('sr')) continue;
-    const ok = (!q || r.dataset.text.includes(q)) && (REC.flt === 'all' || (REC.flt === 'on' && !!entryOf(s, r.dataset.key)) || (REC.flt === 'end' && r.dataset.end === '1'));
+    const ok = (!q || r.dataset.text.includes(q)) && (!REC.cat || r.dataset.cat === REC.cat || (!r.dataset.cat && !!q)) && (REC.flt === 'all' || (REC.flt === 'on' && mine(r.dataset.key)) || (REC.flt === 'end' && r.dataset.end === '1'));
     r.hidden = !ok; if (ok) any = true;
   }
   if (last) last.hidden = !any;
@@ -568,11 +594,44 @@ function setCount(key, v) {
   saveSES(x, false); clearTimeout(setCount._t); setCount._t = setTimeout(() => { const y = SES(); if (y) saveSES(y); }, 1200);
   if (navigator.vibrate) try { navigator.vibrate(10); } catch {}
 }
+/** one road-killed animal = one record with its own GPS point (for kills-per-km reports and hotspots) */
+function addCarcass(key) {
+  const x = SES(); if (!x) return;
+  const o = newEntry(x, key.startsWith('x:') ? { species_text: key.slice(2) } : { species_id: key });
+  Object.assign(o, { mortality: 'roadkill', behaviour: 'dead', microhabitat: 'road', count: 1 });
+  x.observations.push(o); saveSES(x);
+  if (navigator.vibrate) try { navigator.vibrate(10); } catch {}
+  return o;
+}
 function onRowClick(e) {
   const r = e.target.closest('.sr'); if (!r) return;
-  const key = r.dataset.key, o = entryOf(SES(), key);
-  if (e.target.closest('.sr-cnt')) return o ? editCount(key, r) : (setCount(key, 1), bump(r));
-  setCount(key, o ? (o._x ? 1 : +o.count + 1) : 1); bump(r);
+  const key = r.dataset.key;
+  if (REC.mode === 'rk') { if (e.target.closest('.sr-cnt')) { addCarcass(key); bump(r); } else editRoadkill(key, r); return; }
+  const o = entryOf(SES(), key);
+  if (e.target.closest('.sr-cnt')) { setCount(key, o ? (o._x ? 1 : +o.count + 1) : 1); bump(r); return; }   // the number: +1
+  editCount(key, r);                                                                                        // the name: the dialog
+}
+/** the road-killed animals of one species on this checklist */
+function editRoadkill(key, r) {
+  const sp = byId(key.startsWith('x:') ? null : key), name = sp ? sp.common : key.slice(2);
+  const draw = () => {
+    const list = rkOf(SES(), key);
+    $('rk-list').innerHTML = list.length ? list.map((o, i) => `<div class="rkrow"><span class="grow"><b>${i + 1}.</b> ${new Date(o.observed_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}<span class="tiny muted">${o.lat != null ? ` · ${(+o.lat).toFixed(5)}, ${(+o.lng).toFixed(5)}${o.accuracy_m != null ? ` ±${o.accuracy_m} m` : ''}` : ' · no GPS'}</span></span>
+        <button class="ses-ic" data-ed="${esc(o.id)}" aria-label="Photos and notes">${I('camera')}</button><button class="ses-ic" data-rm="${esc(o.id)}" aria-label="Remove">${I('trash-2')}</button></div>`).join('')
+      : '<p class="small muted">None recorded yet.</p>';
+  };
+  openSheet(`<h3>${esc(name)}</h3>${sp ? `<p class="small muted"><i>${esc(sp.sci)}</i></p>` : ''}
+    <p class="lab2">Road-killed on this checklist</p><div id="rk-list"></div>
+    <button class="btn btn-block" id="rk-add" style="margin-top:12px">${I('plus')} Add one here</button>
+    <button class="btn primary btn-block" id="rk-ok" style="margin-top:8px">Done</button>`, () => { paintRow(r); paintSum(); });
+  draw();
+  $('rk-add').onclick = () => { addCarcass(key); draw(); };
+  $('rk-ok').onclick = closeSheet;
+  $('rk-list').onclick = (e) => {
+    const rm = e.target.closest('[data-rm]'), ed = e.target.closest('[data-ed]'), x = SES();
+    if (rm) { x.observations = x.observations.filter((o) => o.id !== rm.dataset.rm); saveSES(x); draw(); }
+    if (ed) { const y = x.observations.find((o) => o.id === ed.dataset.ed); closeSheet(); if (y) openObservation({ session: true, edit: y }); }
+  };
 }
 const QUICK_MH = ['Leaf litter', 'Tree trunk', 'Under rock', 'Under log', 'Stream', 'Building', 'Road'];
 /** record a frog call (up to 30 s) with the phone's microphone and attach it to the entry */
@@ -597,23 +656,23 @@ async function recordCall(key) {
 function bump(r) { paintRow(r); paintSum(); r.classList.remove('flash'); void r.offsetWidth; r.classList.add('flash'); if (REC.flt === 'on') applyFilter(); }
 /** change the number of one species: − / + / type it, present-not-counted, heard only, photos & notes, remove */
 function editCount(key, r) {
-  const s = SES(), o = entryOf(s, key); if (!o) return;
+  const s = SES(), cur0 = entryOf(s, key), isNew = !cur0;
+  const o = cur0 || { count: 1, _x: false, evidence: 'direct', microhabitat: '', _photos: [], species_id: key.startsWith('x:') ? null : key, species_text: key.startsWith('x:') ? key.slice(2) : '' };
   const sp = byId(o.species_id);
   openSheet(`<h3>${esc(sp ? sp.common : o.species_text)}</h3>${sp ? `<p class="small muted"><i>${esc(sp.sci)}</i></p>` : ''}
     <div class="numedit"><button id="ne-m" aria-label="One less">−</button><input id="ne-v" inputmode="numeric" value="${o._x ? '' : o.count}" placeholder="X" aria-label="Number"><button id="ne-p" aria-label="One more">+</button></div>
-    <div class="chips" style="justify-content:center;margin-top:12px"><button class="chip" id="ne-x" aria-pressed="${!!o._x}">Present, not counted</button><button class="chip" id="ne-h" aria-pressed="${o.evidence === 'call'}">Heard only</button><button class="chip" id="ne-rk" aria-pressed="${o.mortality === 'roadkill'}">Road-killed</button></div>
+    <div class="chips" style="justify-content:center;margin-top:12px"><button class="chip" id="ne-x" aria-pressed="${!!o._x}">Present, not counted</button><button class="chip" id="ne-h" aria-pressed="${o.evidence === 'call'}">Heard only</button></div>
     <p class="lab2">Where was it?</p>
     <div class="chips" id="ne-mh">${QUICK_MH.map((m) => `<button class="chip small" data-mh="${esc(m.toLowerCase())}" aria-pressed="${(o.microhabitat || '') === m.toLowerCase()}">${esc(m)}</button>`).join('')}</div>
     ${['frog', 'toad'].includes(sp?.group) ? `<button class="btn btn-block" id="ne-rec" style="margin-top:12px">${I('play')} Record its call</button><p class="tiny muted" id="ne-recmsg">${(o._photos || []).some((p) => p.feature === 'call') ? 'A call is attached.' : ''}</p>` : ''}
-    <div class="row2" style="margin-top:16px"><button class="btn grow" id="ne-d">${I('camera')} Photos & notes</button><button class="btn danger" id="ne-rm">${I('trash-2')} Remove</button></div>
-    <button class="btn primary btn-block" id="ne-ok" style="margin-top:12px;min-height:50px">Done</button>`, () => { paintRow(r); paintSum(); });
+    <div class="row2" style="margin-top:16px"><button class="btn grow" id="ne-d">${I('camera')} Photos & notes</button>${isNew ? '' : `<button class="btn danger" id="ne-rm">${I('trash-2')} Remove</button>`}</div>
+    <button class="btn primary btn-block" id="ne-ok" style="margin-top:12px">${isNew ? 'Add to checklist' : 'Done'}</button>`, () => { paintRow(r); paintSum(); });
   const v = $('ne-v');
   const set = (n) => { v.value = n; o._x = false; $('ne-x').setAttribute('aria-pressed', false); };
   $('ne-m').onclick = () => set(Math.max(1, (parseInt(v.value, 10) || 1) - 1));
   $('ne-p').onclick = () => set((parseInt(v.value, 10) || 0) + 1);
   $('ne-x').onclick = () => { const on = $('ne-x').getAttribute('aria-pressed') !== 'true'; $('ne-x').setAttribute('aria-pressed', on); if (on) v.value = ''; };
   $('ne-h').onclick = () => { const on = $('ne-h').getAttribute('aria-pressed') !== 'true'; $('ne-h').setAttribute('aria-pressed', on); };
-  $('ne-rk').onclick = () => { const on = $('ne-rk').getAttribute('aria-pressed') !== 'true'; $('ne-rk').setAttribute('aria-pressed', on); };
   $('ne-mh').onclick = (e) => { const b = e.target.closest('[data-mh]'); if (!b) return; const on = b.getAttribute('aria-pressed') !== 'true'; $('ne-mh').querySelectorAll('[data-mh]').forEach((c) => c.setAttribute('aria-pressed', c === b && on)); };
   $('ne-rec') && ($('ne-rec').onclick = () => recordCall(key));
   const save = () => {
@@ -623,15 +682,14 @@ function editCount(key, r) {
     const cur = SES(), y = entryOf(cur, key);
     if (y) {
       y.evidence = $('ne-h').getAttribute('aria-pressed') === 'true' ? 'call' : y.evidence === 'call' ? 'direct' : y.evidence;
-      y.mortality = $('ne-rk').getAttribute('aria-pressed') === 'true' ? 'roadkill' : y.mortality === 'roadkill' ? '' : y.mortality;
       const mh = $('ne-mh').querySelector('[aria-pressed=true]'); y.microhabitat = mh ? mh.dataset.mh : (QUICK_MH.map((m) => m.toLowerCase()).includes(y.microhabitat) ? '' : y.microhabitat);
       saveSES(cur);
     }
   };
   $('ne-ok').onclick = () => { save(); closeSheet(); };
-  $('ne-rm').onclick = () => { setCount(key, 0); closeSheet(); };
+  $('ne-rm') && ($('ne-rm').onclick = () => { setCount(key, 0); closeSheet(); });
   $('ne-d').onclick = () => { save(); closeSheet(); const y = entryOf(SES(), key); if (y) openObservation({ session: true, edit: y }); };
-  v.focus(); v.select();
+  if (!isNew) { v.focus(); v.select(); }
 }
 function paintLive(s, f) {
   if (S.view !== 'submit' || !$('r-km')) return;
@@ -741,8 +799,9 @@ async function openRescue(edit) {
     accuracy_m: f ? Math.round(f.acc) : null, location_name: '', situation: '', outcome: 'released', release_lat: null, release_lng: null, release_place: '', released_at: null, notes: '', ...(await placeOf(f)) };
   const snakes = S.index.filter((x) => x.group === 'snake' || x.pack === 'snakes').sort((a, b) => a.common.localeCompare(b.common));
   openSheet(`<h2>${edit ? 'Edit rescue' : 'Snake rescue'}</h2>
-    <div class="fld"><label for="rs-sp">Species</label><select id="rs-sp"><option value="">Not sure / other</option>${snakes.map((x) => `<option value="${esc(x.id)}" ${r.species_id === x.id ? 'selected' : ''}>${esc(x.common)} (${esc(x.sci)})</option>`).join('')}</select>
-      <input id="rs-txt" style="margin-top:6px" placeholder="If not in the list: what was it?" value="${esc(r.species_text)}"></div>
+    <div class="fld"><label for="rs-q">Species</label><input type="hidden" id="rs-sp" value="${esc(r.species_id || '')}">
+      <div class="typeahead"><input id="rs-q" placeholder="Type a name, or leave blank if not sure" autocomplete="off" value="${esc(r.species_id ? byId(r.species_id)?.common || '' : '')}"><div class="ta-list compact hidden" id="rs-ta"></div></div>
+      <input id="rs-txt" style="margin-top:6px" class="${r.species_id ? 'hidden' : ''}" placeholder="Not in the list? Describe it" value="${esc(r.species_text)}"></div>
     <div class="grid2"><div class="fld"><label for="rs-n">How many</label><input id="rs-n" type="number" min="1" value="${r.count}"></div><div class="fld"><label for="rs-t">When</label><input id="rs-t" type="datetime-local" value="${toLocalInput(r.rescued_at)}"></div></div>
     <div class="fld"><label>Where was it found?</label><div class="chips" id="rs-sit">${RESCUE_SITUATION.map((x) => `<button class="chip small" data-v="${esc(x)}" aria-pressed="${r.situation === x}">${esc(x)}</button>`).join('')}</div></div>
     <div class="loc" id="rs-loc">${I('map-pin')}<span>${r.lat != null ? esc([r.location_name, regionName(r.island_code || r.district_code || r.state_code)].filter(Boolean).join(', ') || `${r.lat}, ${r.lng}`) : 'Getting GPS…'}</span></div>
@@ -751,6 +810,16 @@ async function openRescue(edit) {
     <div class="fld"><label for="rs-notes">Notes</label><textarea id="rs-notes" rows="2" placeholder="Size, condition, who called…">${esc(r.notes)}</textarea></div>
     <button class="btn primary btn-block" id="rs-save" style="margin-top:14px;min-height:50px">Save rescue</button>
     ${edit ? `<button class="btn danger btn-block" id="rs-del" style="margin-top:8px">${I('trash-2')} Delete</button>` : ''}`);
+  const q = $('rs-q'), ta = $('rs-ta');
+  const showTa = () => {
+    const t = q.value.trim().toLowerCase();
+    const hits = snakes.filter((x) => !t || x.common.toLowerCase().includes(t) || x.sci.toLowerCase().includes(t)).slice(0, 40);
+    ta.innerHTML = hits.map((x) => `<button type="button" data-sid="${esc(x.id)}"><b>${esc(x.common)}</b> <i>${esc(x.sci)}</i></button>`).join('') + `<button type="button" data-sid=""><b>Not sure / other</b></button>`;
+    ta.classList.remove('hidden');
+  };
+  q.onblur = () => setTimeout(() => ta.classList.add('hidden'), 250);
+  q.onfocus = showTa; q.oninput = () => { $('rs-sp').value = ''; $('rs-txt').classList.remove('hidden'); showTa(); };
+  ta.onclick = (e) => { const b = e.target.closest('[data-sid]'); if (!b) return; $('rs-sp').value = b.dataset.sid; q.value = b.dataset.sid ? byId(b.dataset.sid)?.common || '' : ''; $('rs-txt').classList.toggle('hidden', !!b.dataset.sid); ta.classList.add('hidden'); };
   const pick = (id, k) => ($(id).onclick = (e) => { const b = e.target.closest('[data-v]'); if (!b) return; r[k] = b.dataset.v; $(id).querySelectorAll('[data-v]').forEach((c) => c.setAttribute('aria-pressed', c === b)); });
   pick('rs-sit', 'situation'); pick('rs-out', 'outcome');
   if (r.lat == null) Geo.best(20, 8000).then(async (g) => { if (!g || !$('rs-loc')) return; Object.assign(r, { lat: +g.lat.toFixed(6), lng: +g.lng.toFixed(6), accuracy_m: Math.round(g.acc) }, await placeOf(g)); $('rs-loc').innerHTML = `${I('map-pin')}<span>${esc(regionName(r.island_code || r.district_code || r.state_code) || `${r.lat}, ${r.lng}`)} <span class="acc good">±${r.accuracy_m} m</span></span>`; });
@@ -1862,21 +1931,22 @@ function setRegionCodes(o, code) {
 }
 
 // ═════════════════════════ categories (Explore) with simple line icons ═════════════════════════
-const CATS = { snakes: 'Snakes', amphibians: 'Amphibians', geckos: 'Geckos', lizards: 'Lizards', skinks: 'Skinks', crocs: 'Crocodiles', turtles: 'Turtles' };
-const CAT_OF = { snake: 'snakes', frog: 'amphibians', toad: 'amphibians', caecilian: 'amphibians', gecko: 'geckos', skink: 'skinks', crocodilian: 'crocs', turtle: 'turtles', tortoise: 'turtles',
+const CATS = { snakes: 'Snakes', lizards: 'Lizards', geckos: 'Geckos', skinks: 'Skinks', crocs: 'Crocodiles', turtles: 'Turtles', frogs: 'Frogs', toads: 'Toads', caecilians: 'Caecilians' };
+const CAT_OF = { snake: 'snakes', frog: 'frogs', toad: 'toads', caecilian: 'caecilians', gecko: 'geckos', skink: 'skinks', crocodilian: 'crocs', turtle: 'turtles', tortoise: 'turtles',
   lizard: 'lizards', agama: 'lizards', monitor: 'lizards', chameleon: 'lizards' };
-const catOf = (e) => CAT_OF[e.group || byId(e.id)?.group] || ({ Testudines: 'turtles', Crocodylia: 'crocs', Anura: 'amphibians', Gymnophiona: 'amphibians' }[e.order]) || 'lizards';
-const CAT_ICON = {   // original line drawings, 24 × 24, stroked with currentColor
-  all: '<rect x="4" y="4" width="6.5" height="6.5" rx="1.6"/><rect x="13.5" y="4" width="6.5" height="6.5" rx="1.6"/><rect x="4" y="13.5" width="6.5" height="6.5" rx="1.6"/><rect x="13.5" y="13.5" width="6.5" height="6.5" rx="1.6"/>',
-  snakes: '<path d="M4 20c0-2.2 1.6-3.5 4.2-3.5h6.3c2.6 0 4.3-1.4 4.3-3.6s-1.7-3.6-4.3-3.6H9.6c-1.9 0-3.1-1-3.1-2.5S7.7 4.3 9.6 4.3h5.2"/><path d="M14.8 3h2.4c1.3 0 2.3.6 2.3 1.3s-1 1.3-2.3 1.3h-2.4z"/><path d="M19.5 4.3h1.5"/>',
-  amphibians: '<ellipse cx="12" cy="13.5" rx="4.2" ry="4.6"/><circle cx="9.4" cy="8.4" r="1.7"/><circle cx="14.6" cy="8.4" r="1.7"/><path d="M8.2 16l-3.4 2.6-1-1.4M15.8 16l3.4 2.6 1-1.4M8.3 11.8 5.4 10.3M15.7 11.8l2.9-1.5"/>',
-  geckos: '<ellipse cx="12" cy="5.4" rx="1.8" ry="2.3"/><ellipse cx="12" cy="11.6" rx="2.2" ry="4"/><path d="M12 15.6c0 3 1.8 4.2 3.6 5M10.1 9.6 7.2 7.6M13.9 9.6l2.9-2M10.1 13.6l-2.9 2M13.9 13.6l2.9 2"/><circle cx="6.8" cy="7.3" r=".9"/><circle cx="17.2" cy="7.3" r=".9"/><circle cx="6.8" cy="15.9" r=".9"/><circle cx="17.2" cy="15.9" r=".9"/>',
-  lizards: '<path d="M2.5 15c2.6 0 3.6-1.6 6.3-1.9 2.4-.3 3.7.6 5.6.6 1.4 0 2.2-.9 3.2-1.4l1.6-.2.8.9-1.3 1c-1.1.8-2.6 1.5-4.4 1.6-2.4.2-3.8-.4-5.9 0"/><path d="M9.2 13.2 8 16.6M13.6 13.6l.9 3M9 12.6l.8-1.5.9 1.2.8-1.4.9 1.2"/>',
-  skinks: '<ellipse cx="12" cy="5" rx="1.6" ry="2"/><path d="M10.3 6.8c-.3 1.5-.3 7 0 8.4.3 1.2.9 1.8 1.7 1.8s1.4-.6 1.7-1.8c.3-1.4.3-6.9 0-8.4"/><path d="M12 17c0 2 .8 3 2.2 4M10.3 9 8.6 8M13.7 9l1.7-1M10.3 14l-1.7 1M13.7 14l1.7 1"/>',
-  crocs: '<path d="M10.8 8V4.4c0-1 .5-1.9 1.2-1.9s1.2.9 1.2 1.9V8"/><ellipse cx="12" cy="12" rx="2.7" ry="4.3"/><path d="M12 16.3c0 2.4-1.2 3.4-.6 5.2M9.4 10 6.6 8.8M14.6 10l2.8-1.2M9.4 14l-2.8 1.4M14.6 14l2.8 1.4"/>',
-  turtles: '<ellipse cx="12" cy="12.8" rx="5.6" ry="6"/><path d="M12 9.2l2.4 1.6v2.8L12 15.2l-2.4-1.6v-2.8zM12 6.8v2.4M9.6 13.6 6.8 15M14.4 13.6l2.8 1.4M9.6 10.8 6.6 9.6M14.4 10.8l3-1.2"/><circle cx="12" cy="4.9" r="1.7"/><path d="M7.6 8.6 5.6 7M16.4 8.6 18.4 7M7.8 17.2l-2 1.6M16.2 17.2l2 1.6"/>',
+const catOf = (e) => CAT_OF[e.group || byId(e.id)?.group] || ({ Testudines: 'turtles', Crocodylia: 'crocs', Anura: 'frogs', Gymnophiona: 'caecilians' }[e.order]) || 'lizards';
+const CAT_ICON = {   // HerpWatch's own filled silhouettes (side or top view), 64 × 40
+  snakes: `<path d="M4 33.5c5 2.6 12 2.6 18-.4 5-2.5 7.5-7.2 13-7.6 5.4-.4 8.6 3.4 13.4 1.6 3.4-1.3 4.4-4.6 3.6-8.6l-1-4.6" fill="none" stroke="currentColor" stroke-width="5.6" stroke-linecap="round" stroke-linejoin="round"/> <path d="M4.6 33.8 1.4 31" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"/> <path d="M47.4 13.6c-.8-3.4 1-6.4 4.6-7.4 3.6-1 8.2-.2 10.4 2 1.4 1.4.8 3.2-1.2 3.8l-6 1.6c-2.4.7-4.6 1.6-6.4 2.4z"/> <circle cx="54.2" cy="8.6" r="1.1" fill="var(--sil-bg,#fff)"/>`,
+  lizards: `<path d="M2 29.5c7 .8 13 .4 18-.8 4-1 7-2.6 11-3.4 3.4-.7 6.4-.2 9.4-.7 3-.5 5.2-2.2 8-3.6 2.4-1.2 5.4-1.6 8-1 2.6.5 4.6 1.7 5.2 3 .4 1-.4 1.8-1.6 2l-5.6.8c-2 .3-3.4 1.6-5.2 3.2-2.6 2.2-6 3.6-9.8 4-5.2.6-10.4.2-15.6-.4C17.4 32 9.2 31.4 2 29.5z"/> <path d="M27 29l-3.2 5.6h4M44 28.2l2.8 6.4h4M31 30l3.4 4.6M41 29.6l-2.6 5" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/> <path d="M38.6 25l1.4-4 1.6 3.4 1.6-4.2 1.6 3.6 1.6-4 1.4 3.2 1.4-3 1 2.2" fill="currentColor" stroke="currentColor" stroke-width="1" stroke-linejoin="round"/> <circle cx="56" cy="22.6" r="1" fill="var(--sil-bg,#fff)"/>`,
+  geckos: `<path d="M32 3.5c2.6 0 4.2 2.3 4.2 5 0 1.8-.8 3.2-1.6 4.2 2.2 1.5 3.4 4.4 3.4 8 0 3.5-1.1 6.4-3 8.1.3 2.4 1.5 4.3 3.6 5.5 1.6.9 1.5 2.7-.4 2.8-3.7.2-6.4-2.4-7.3-6.6-1.6-1.8-2.4-4.6-2.4-7.9 0-3.6 1.2-6.5 3.3-8-.8-1-1.6-2.4-1.6-4.2 0-2.7 1.6-4.9 1.8-4.9z"/> <path d="M29.5 15.5l-6.5-3.8-2.4-4M34.5 15.5l6.5-3.8 2.4-4M29.5 25l-6.4 3.4-2 4.2M34.5 25l6.4 3.4 2 4.2" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/> <g><circle cx="19.2" cy="6.4" r="1.5"/><circle cx="21.6" cy="5.4" r="1.3"/><circle cx="18.4" cy="8.8" r="1.3"/><circle cx="44.8" cy="6.4" r="1.5"/><circle cx="42.4" cy="5.4" r="1.3"/><circle cx="45.6" cy="8.8" r="1.3"/> <circle cx="19.6" cy="33.8" r="1.5"/><circle cx="22" cy="34.8" r="1.3"/><circle cx="18.8" cy="31.6" r="1.3"/><circle cx="44.4" cy="33.8" r="1.5"/><circle cx="42" cy="34.8" r="1.3"/><circle cx="45.2" cy="31.6" r="1.3"/></g> <circle cx="30.4" cy="6.2" r=".8" fill="var(--sil-bg,#fff)"/><circle cx="33.6" cy="6.2" r=".8" fill="var(--sil-bg,#fff)"/>`,
+  skinks: `<path d="M3 28c6 .6 11 .4 16-.2 5.4-.7 10-2.2 15.6-3 5-.8 10-.9 14.6-.6 4 .3 7.6 1.2 10 2.6 1.6.9 1.4 2.4-.4 3-2.8 1-6.4 1.6-10 1.9-6 .5-11.6 1-17.4 1.1-6.6.1-12.8-.4-18.4-1.6C9.6 30.5 6 29.6 3 28z"/> <path d="M28.6 30.8l-2 4h3.6M45 30.8l1.8 3.8h3.6M32 31l2 3.4M42 31l-1.6 3.6" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/> <path d="M22 26.6c9-1.6 19-2.4 30-1.6" fill="none" stroke="var(--sil-bg,#fff)" stroke-width="1" stroke-linecap="round" opacity=".6"/> <circle cx="55.6" cy="26.6" r=".95" fill="var(--sil-bg,#fff)"/>`,
+  crocs: `<path d="M1.5 25.5c6 .6 11.5-.2 16.5-1.6 5-1.4 9-3 14-3.6 4.4-.5 8.4 0 11.6.8 1.6-.9 3.4-1.2 5-.9l12 1.6c1.4.2 1.6 1.4.4 1.8l-8.6 1.6c-2.6.5-4.6 1.6-7 2.6-3.8 1.6-8.2 2.2-12.6 2.2-5.4 0-10.6-.6-15.8-1.4-6-.9-11-1.6-15.5-3.1z"/> <path d="M20 22.6l1.4-2.6 1.4 2.4 1.4-2.8 1.4 2.5 1.4-2.8 1.4 2.5 1.4-2.7 1.4 2.4 1.4-2.6 1.4 2.2 1.4-2.3 1.2 2" fill="currentColor" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round"/> <path d="M23 28l-2.4 6h4.4M38 27.6l2.4 6h4.4M27 28.6l2.4 5M35 28.4l-1.8 5" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/> <path d="M47.2 22.4c0-1.6 1.4-2.8 3-2.8" fill="none" stroke="currentColor" stroke-width="2.2"/><circle cx="49.4" cy="20.6" r=".75" fill="var(--sil-bg,#fff)"/>`,
+  turtles: `<path d="M12 27c0-9.5 8.6-17 20-17s20 7.5 20 17z"/> <path d="M19 27c1-4 3-7.6 6.4-10.2M45 27c-1-4-3-7.6-6.4-10.2M25.4 16.8c4.4-2 8.8-2 13.2 0M26 27c.6-3.6 3-6 6-6s5.4 2.4 6 6M32 10.4V21" fill="none" stroke="var(--sil-bg,#fff)" stroke-width="1.1" stroke-linecap="round" opacity=".85"/> <path d="M51 24c2-1.6 4.4-2.6 7-2.2 2.4.4 3.6 2 3 3.6-.5 1.4-2.4 2-4.4 2H51z"/> <circle cx="58.6" cy="23.9" r=".8" fill="var(--sil-bg,#fff)"/> <path d="M16 27l-2.4 5.6h4.4L20.6 27M41 27l2.4 5.6h4.4L45.6 27M12 26l-4 2.4" fill="currentColor" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round" stroke-linecap="round"/>`,
+  frogs: `<path d="M10 31.5c.4-5 3-9.6 7.6-12.6 4-2.6 8-4.2 12.4-6.6 2-1.1 3.6-3.4 6.4-3.8 2.6-.4 4.8 1.2 5.4 3.4 3.4 1 6.2 2.8 7.6 5 .7 1.2.5 2.6-.8 3l-3.2.4c-1.4 4.6-4.4 8.6-8.4 10.8-3.6 2-8 2.6-12.6 2.4-5.2-.2-10-.8-15.4-1.6z"/> <ellipse cx="19" cy="27" rx="7.2" ry="4.2" transform="rotate(-18 19 27)" fill="none" stroke="var(--sil-bg,#fff)" stroke-width="1.1" opacity=".7"/> <path d="M12 31c-2.4 1.6-3 3-1.6 3.8h12.4M38 30c1 2 .8 3.4-.4 4.6h5M28 34.8h5" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/> <path d="M44 19.6c2 .6 4 .6 6.2 0" fill="none" stroke="var(--sil-bg,#fff)" stroke-width=".9" stroke-linecap="round"/> <circle cx="39.6" cy="11.8" r="1.6" fill="var(--sil-bg,#fff)"/><circle cx="39.8" cy="11.9" r=".7"/>`,
+  toads: `<path d="M10 31c-.6-6.4 3.4-11.6 10-14.4 4-1.7 8-2.6 12.4-2.8 2.2-2.4 5.6-3 8.2-1.6 2.4 1.2 3.4 3.6 3 5.8l3.4 3c1 1 .6 2.4-.8 2.6l-4.4.4c-1.6 4-4 7.2-7.8 8.6-4.8 1.6-10.4 1.4-15.6-.2z"/> <path d="M14 30.4c-1.4 2-1.4 3.6.2 4.4h6M34 30.4l2.4 4.4h4" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/> <g fill="var(--sil-bg,#fff)" opacity=".8"><circle cx="20" cy="22" r="1"/><circle cx="25" cy="19.4" r="1"/><circle cx="23" cy="25.4" r="1"/><circle cx="29" cy="23" r="1"/><circle cx="17" cy="26.6" r="1"/><circle cx="28" cy="27.4" r=".9"/><circle cx="32" cy="18.6" r=".9"/></g> <path d="M34.6 15.6c1.6-.6 3.2-.4 4.4.6" fill="none" stroke="var(--sil-bg,#fff)" stroke-width="1.6" stroke-linecap="round"/> <circle cx="40.6" cy="13.8" r="1.3" fill="var(--sil-bg,#fff)"/><circle cx="40.8" cy="13.9" r=".55"/>`,
 };
-const catIcon = (k) => `<svg class="caticon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${CAT_ICON[k] || CAT_ICON.all}</svg>`;
+CAT_ICON.caecilians = CAT_ICON.snakes;
+const catIcon = (k) => CAT_ICON[k] ? `<svg class="caticon" viewBox="0 0 64 40" fill="currentColor" aria-hidden="true">${CAT_ICON[k]}</svg>` : '';
 const ART_GECKO = `<svg class="art" viewBox="0 0 120 120" aria-hidden="true"><circle cx="60" cy="60" r="56" fill="var(--accent-soft)"/><g fill="var(--accent)" transform="rotate(-24 60 60)">
   <ellipse cx="60" cy="28" rx="8" ry="10"/><ellipse cx="60" cy="56" rx="10" ry="20"/><path d="M60 74c0 16 14 20 18 32" fill="none" stroke="var(--accent)" stroke-width="7" stroke-linecap="round"/>
   <path d="M51 44 37 34M69 44l14-10M51 68 37 78M69 68l14 10" fill="none" stroke="var(--accent)" stroke-width="5.5" stroke-linecap="round"/>
@@ -2208,7 +2278,7 @@ function renderPackList() {
   const list = inCat.filter((e) => (!EXQ.family || e.family === EXQ.family) && (!q || `${e.common} ${e.sci} ${e.family}`.toLowerCase().includes(q)));
   const life = myLife();
   let h = `<div class="cats" role="tablist">${[['', 'All', all.length], ...Object.entries(CATS).filter(([k]) => n[k]).map(([k, l]) => [k, l, n[k]])]
-      .map(([k, l, c]) => `<button class="cat ${EXQ.cat === k ? 'on' : ''}" data-cat="${k}" role="tab" aria-selected="${EXQ.cat === k}"><span class="ci">${catIcon(k || 'all')}</span><span class="cl">${l}</span><span class="cn">${c}</span></button>`).join('')}</div>
+      .map(([k, l, c]) => `<button class="cat ${EXQ.cat === k ? 'on' : ''}" data-cat="${k}" role="tab" aria-selected="${EXQ.cat === k}"><span class="ci">${k ? catIcon(k) : `<b class="allnum">${c}</b>`}</span><span class="cl">${l}</span>${k ? `<span class="cn">${c}</span>` : '<span class="cn">species</span>'}</button>`).join('')}</div>
     <div class="exsearch"><input type="search" id="ex-q" placeholder="Search ${inCat.length} species" value="${esc(EXQ.q)}">
       ${fams.length > 1 ? `<select id="ex-fam" aria-label="Family"><option value="">All families</option>${fams.map((f) => `<option ${EXQ.family === f ? 'selected' : ''}>${esc(f)}</option>`).join('')}</select>` : ''}</div>
     <div id="ex-rows" class="scroll">`;

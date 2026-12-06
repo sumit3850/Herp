@@ -919,7 +919,8 @@ h2,.sp-h,h3{font-size:var(--fs4)!important}
 .cats::-webkit-scrollbar{display:none}
 .cat{flex:none;width:76px;display:flex;flex-direction:column;align-items:center;gap:4px;padding:10px 4px 8px;border:0;border-radius:12px;background:var(--surface);box-shadow:var(--sh1);color:var(--ink-soft)}
 .cat .ci{width:36px;height:36px;display:grid;place-items:center}
-.caticon{width:30px;height:30px}
+.caticon{width:44px;height:28px;--sil-bg:var(--surface)}.cat.on .caticon{--sil-bg:var(--ink)}
+.allnum{font-size:var(--fs5);font-weight:600;line-height:28px;font-variant-numeric:tabular-nums}.cat.on .allnum{color:#fff}
 .cat .cl{font-size:var(--fs2);font-weight:500;color:var(--ink)}
 .cat .cn{font-size:var(--fs1);color:var(--muted);font-variant-numeric:tabular-nums}
 .cat.on{background:var(--ink);color:#fff}.cat.on .cl{color:#fff}.cat.on .cn{color:rgba(255,255,255,.7)}
@@ -934,11 +935,58 @@ h2,.sp-h,h3{font-size:var(--fs4)!important}
 .obsline .ol-v .loc{display:inline;padding:0;background:none;border:0;box-shadow:none}
 .obsline .linkbtn{font-size:var(--fs2);font-weight:600}
 .obsbox{padding:10px 0 12px}
+.sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+
+/* ═══════════ v15: recording checklist: controls on top, categories, compact rows, road-killed section ═══════════ */
+body.recording{padding-bottom:calc(24px + env(safe-area-inset-bottom))!important}
+body.recording .toast{bottom:calc(24px + env(safe-area-inset-bottom))}
+.rectop{position:sticky;top:0;z-index:30;margin:0 -16px;padding:calc(8px + env(safe-area-inset-top)) 16px 8px;background:var(--surface);box-shadow:0 1px 0 var(--line-soft);display:flex;flex-direction:column;gap:8px}
+.rt1{display:flex;align-items:center;gap:8px;min-width:0}
+.rt1>b{font-size:var(--fs3)!important;font-weight:600;white-space:nowrap;font-variant-numeric:tabular-nums}
+.rt1 .acc{font-size:var(--fs1)!important}
+.rt1 .ses-loc{flex:1;min-width:0;display:flex;align-items:center;gap:4px;font-size:var(--fs2);color:var(--heard);background:none;border:0;padding:0}
+.rt1 .ses-loc span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.rt1 .ses-loc svg{width:14px;height:14px;flex:none}
+.rt-stop{flex:none;min-height:32px!important;height:32px;padding:0 16px!important;font-size:var(--fs2)!important;border-radius:99px!important}
+.rt2{display:flex;align-items:center;gap:2px}
+.rt2 .ses-ic{width:34px;height:34px}.rt2 .ses-ic svg{width:18px;height:18px}
+.seg2{display:inline-flex;background:var(--surface-2);border-radius:99px;padding:2px}
+.seg2 button{border:0;background:none;border-radius:99px;padding:5px 12px;font-size:var(--fs2);font-weight:500;color:var(--ink-soft);white-space:nowrap}
+.seg2 button span{font-variant-numeric:tabular-nums;font-weight:600;margin-left:2px}
+.seg2 button.on{background:var(--surface);color:var(--ink);box-shadow:0 1px 2px rgba(0,0,0,.08)}
+.seg2 button.on.rk{color:#a3271b}
+.cats.mini{margin:0 -16px;padding:0 16px;gap:6px}
+.cats.mini .cat{width:auto;min-width:58px;padding:5px 8px 4px;gap:0;box-shadow:none;background:var(--surface-2)}
+.cats.mini .caticon{width:34px;height:21px;--sil-bg:var(--surface-2)}.cats.mini .cat.on .caticon{--sil-bg:var(--ink)}
+.cats.mini .ci{width:auto;height:22px}.cats.mini .allnum{font-size:var(--fs3);line-height:22px}
+.cats.mini .cl{font-size:var(--fs1)}
+.rectop .row2 input{height:36px;font-size:var(--fs4)!important}
+.rectop .chip{height:36px;font-size:var(--fs2)!important;white-space:nowrap}
+.rk-note{margin:0;font-size:var(--fs1);color:#a3271b;background:#fbeeec;border-radius:8px;padding:6px 10px}
+.rechint{margin:10px 2px 0}
+#rows .fam{font-size:var(--fs1)!important;padding:10px 14px 4px}
+.sr{align-items:center}
+.sr-tap{padding:7px 12px 7px 14px}
+.sr-tap b{font-size:var(--fs3)!important;font-weight:600}
+.sr-tap i{font-size:var(--fs2)!important;margin-top:1px}
+.sr .tag{font-size:10px!important;padding:0 5px;vertical-align:1px}
+.sr .vtag svg{width:13px;height:13px}
+.sr-cnt{width:44px;height:30px;margin:0 12px 0 0;border-radius:99px;border:1px solid var(--line);background:var(--surface);font-size:var(--fs3)!important;font-weight:600;color:var(--muted);box-shadow:none}
+.sr-cnt.has{border-color:transparent}
+.sr.on{box-shadow:inset 3px 0 0 var(--seen)}
+#rows.rkmode .sr-cnt.has{background:#a3271b;color:#fff}
+#rows.rkmode .sr.on{box-shadow:inset 3px 0 0 #a3271b}
+:root.nightred #rows.rkmode .sr-cnt.has{background:var(--accent);color:#000}
+.cats.mini .cat.on{background:var(--ink);color:#fff}.cats.mini .cat.on .cl,.cats.mini .cat.on .allnum{color:#fff}
+.sr.end,.sr.end.on{box-shadow:none}.sr.on,.sr.end.on{box-shadow:inset 3px 0 0 var(--seen)!important}.sr.heard{box-shadow:inset 3px 0 0 var(--heard)!important}
+#rows.rkmode .sr.on{box-shadow:inset 3px 0 0 #a3271b!important}
+.ta-list.compact{max-height:260px;overflow:auto}.ta-list.compact button{padding:8px 12px;font-size:var(--fs2)}.ta-list.compact button b{font-size:var(--fs3);font-weight:500}.ta-list.compact button i{color:var(--muted)}
+.rkrow{display:flex;align-items:center;gap:6px;padding:8px 0;border-bottom:1px solid var(--line-soft);font-size:var(--fs2)}
+.numedit input{font-size:var(--fs5)!important}
 </style>
 </head>
 <body>
 <header class="bar">
-  <span class="hlogo"><img src="assets/icon.svg" alt="" width="28" height="28"><b id="brand">HerpWatch</b></span>
+  <span class="hlogo"><img src="assets/icon.svg" alt="HerpWatch" width="28" height="28"><b id="brand" class="sr-only">HerpWatch</b></span>
   <div class="grow"><h1 id="ptitle">Home</h1></div>
   <span class="sync" id="sync"><span class="dot" id="syncdot"></span><span id="synctxt">online</span></span>
   <button class="iconbtn" data-install title="Install app" aria-label="Install app"></button>

@@ -1006,6 +1006,11 @@ input.switch:checked{background:radial-gradient(circle at 31px 13px,#fff 9.5px,t
 .about h2{margin:28px 0 10px}.about p,.about li{font-size:var(--fs3);line-height:1.6;color:var(--ink)}
 .about ul{margin:6px 0 0;padding-left:20px}.about li{margin:4px 0}
 .about .acard{background:var(--surface);border-radius:var(--r);box-shadow:var(--sh1);padding:16px 18px;margin:10px 0}
+.ab-head{display:flex;gap:14px;align-items:center;margin:8px 0 14px}.ab-head img{border-radius:14px}.ab-head h1{margin:0}.ab-head p{margin:2px 0 0;font-size:var(--fs3)}
+.about ul.ab-list{list-style:none;padding:0;margin:0;background:var(--surface);border-radius:var(--r);box-shadow:var(--sh1)}
+.about .ab-list li{display:flex;gap:12px;align-items:flex-start;margin:0;padding:12px 16px;border-top:1px solid var(--line)}.about .ab-list li:first-child{border-top:0}
+.ab-list li>svg{flex:none;width:20px;height:20px;color:var(--accent);margin-top:2px}.ab-list li b{display:block;font-weight:600}.ab-list li span{display:block;font-size:var(--fs3);line-height:1.45}
+.ab-credit{margin-top:22px;padding-top:14px;border-top:1px solid var(--line);display:flex;flex-direction:column;gap:4px;align-items:center;text-align:center}
 .about .acard h3{margin:0 0 6px!important;display:flex;align-items:center;gap:8px}.about .acard h3 .ic{width:18px;height:18px;color:var(--accent)}
 .about .diff{display:grid;gap:10px;grid-template-columns:1fr}@media(min-width:640px){.about .diff{grid-template-columns:1fr 1fr}}
 .about .diff .acard{margin:0}.about .muted{color:var(--ink-soft)}
@@ -1020,6 +1025,16 @@ button.acc{border:0;font:inherit;cursor:pointer}
 .uchips{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}.uchip{display:inline-flex;align-items:center;gap:4px;background:var(--accent-soft);color:var(--accent);border-radius:999px;padding:4px 6px 4px 10px;font-size:var(--fs3);font-weight:500}
 .uchip button{border:0;background:none;color:inherit;padding:2px;display:grid;place-items:center;cursor:pointer}.uchip .ic{width:14px;height:14px}
 .shin{display:flex;gap:10px;align-items:center;padding:12px 14px;flex-wrap:wrap}.shin+.shin{border-top:1px solid var(--line-soft)}.shin .btn{min-height:34px;padding:6px 12px}
+.ldt table{width:100%;border-collapse:collapse;font-size:var(--fs3)}.ldt th{font-size:var(--fs1);font-weight:600;color:var(--muted);text-transform:uppercase;letter-spacing:.04em;text-align:right;padding:10px 12px 6px}
+.ldt th:first-child,.ldt td:first-child{text-align:left}.ldt td{padding:8px 12px;border-top:1px solid var(--line);text-align:right;font-variant-numeric:tabular-nums}.ldt td.d{color:#a3271b;font-weight:600}.ldt tfoot td{font-weight:700}
+/* road-kill entry points */
+.seg2 button svg{width:14px;height:14px;vertical-align:-2px;margin-right:2px}
+.seg2 button.rk,.seg2 button.on.rk{width:auto;font-family:inherit;text-align:center}
+.rkseg{display:flex;width:100%}.rkseg button{flex:1;padding:9px 12px;font-size:var(--fs3)}
+.rkseg button.on[data-k="roadkill"]{background:#fff;color:#a3271b;box-shadow:var(--sh1)}
+.setrow .rowic.rk{width:36px;height:36px;font-family:inherit;color:#a3271b;background:#fbeceb}.setrow .rowic.rk .ic,.setrow .rowic.rk svg{color:#a3271b}
+.sp-actions .rkbtn{display:inline-flex;align-items:center;gap:6px;color:#a3271b}.sp-actions .rkbtn svg{width:18px;height:18px}
+@media (max-width:380px){.sp-actions .rkbtn span{display:none}}
 </style>
 </head>
 <body>

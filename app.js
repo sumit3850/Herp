@@ -423,6 +423,8 @@ function startPanel(el, inSheet) {
       <label class="trackopt"><span class="grow"><b>Record my route</b><br><span class="small muted">Gives the distance walked or driven (kills per km). Turn off if you'd rather not share your path.</span></span><input type="checkbox" id="s-track" class="switch" ${trackDefault() ? 'checked' : ''}></label>
     </div>
     <div class="setlist scroll" style="margin-top:12px">
+      <button class="setrow" id="s-road"><span class="rowic rk">${I('car')}</span><span class="grow"><b>Start a road survey</b><br><span class="small muted">Count live and road-killed animals along a road; the route gives kills per km</span></span>${I('chevron-right')}</button>
+      <button class="setrow" id="s-rk"><span class="rowic rk">${I('car')}</span><span class="grow"><b>Log a road-kill</b><br><span class="small muted">One dead animal on a road, with its own GPS point</span></span>${I('chevron-right')}</button>
       <button class="setrow" id="s-single"><span class="rowic">${I('camera')}</span><span class="grow"><b>Log a single observation</b><br><span class="small muted">Today, or something you saw before, even with a rough date</span></span>${I('chevron-right')}</button>
       <button class="setrow" id="s-rescue"><span class="rowic">${I('route')}</span><span class="grow"><b>Log a snake rescue</b><br><span class="small muted">For rescuers: where it was found and released</span></span>${I('chevron-right')}</button>
     </div>`;
@@ -434,9 +436,11 @@ function startPanel(el, inSheet) {
   q('s-go').onclick = () => { if (inSheet) closeSheet(); U.lsGet('hw_ethics_ok', false) ? startSession() : ethicsNote(startSession); };
   q('s-rescue').onclick = () => openRescue();
   q('s-single').onclick = () => openObservation({ standalone: true });
+  q('s-rk').onclick = () => openObservation({ standalone: true, roadkill: true });
+  q('s-road').onclick = () => { U.lsSet('hw_last_type', 'road'); if (!q('s-track').checked) { q('s-track').checked = true; } if (inSheet) closeSheet(); const go = () => { startSession(true); }; U.lsGet('hw_ethics_ok', false) ? go() : ethicsNote(go); };
   Geo.start();   // warm up GPS so the first entries have a good fix
 }
-async function startSession() {
+async function startSession(road = false) {
   if (SES()) return renderSubmit();
   const other = rawSES();
   if (other && !isMine(other)) {   // a different account's checklist on this phone: keep it for them
@@ -447,11 +451,12 @@ async function startSession() {
   const f0 = Geo.last && Date.now() - Geo.last.t < 30000 ? Geo.last : null;
   const s = {
     id: U.uid(), owner: ownerId(), pack: PACK(), survey_type: U.lsGet('hw_last_type', 'opportunistic'), title: '', observers: 1, weather: '',
-    status: 'active', started_at: new Date(Date.now() + startOffset * 60000).toISOString(), paused_ms: 0, paused_at: null, track_on: trackDefault(),
+    status: 'active', started_at: new Date(Date.now() + startOffset * 60000).toISOString(), paused_ms: 0, paused_at: null, track_on: road || trackDefault(),
     lat: f0 ? +f0.lat.toFixed(6) : null, lng: f0 ? +f0.lng.toFixed(6) : null, start_accuracy_m: f0 ? Math.round(f0.acc) : null, start_elevation_m: elev(f0), location_name: '', ...(await placeOf(f0)),
     track: [], points: [], observations: [], removed: [],
   };
   saveSES(s);
+  if (road) { REC.mode = 'live'; setTimeout(() => toast('Road survey: tap the number for live animals; switch to Road-killed at the top for dead ones', 6000), 300); }
   S.view === 'submit' ? renderSubmit() : show('submit');
   if (isOnline() && S.me && !S.me.guest) api.markTripActive(sessionPayload(s, 'active').session).catch(() => {});   // friends who follow each other see "on a trip"
   loadPackEntries(s.pack).then(() => { if (S.view === 'submit' && SES()?.id === s.id) paintRows(); });
@@ -517,7 +522,7 @@ function renderChecklist() {
         <button class="btn primary rt-stop" id="r-stop">Stop</button>
       </div>
       <div class="rt2">
-        <div class="seg2" id="r-mode" role="tablist"><button data-m="live" class="${REC.mode === 'live' ? 'on' : ''}">Seen <span id="r-sum">0</span></button><button data-m="rk" class="${REC.mode === 'rk' ? 'on rk' : ''}">Road-killed <span id="r-rksum">${rkN}</span></button></div>
+        <div class="seg2" id="r-mode" role="tablist"><button data-m="live" class="${REC.mode === 'live' ? 'on' : ''}">Seen <span id="r-sum">0</span></button><button data-m="rk" class="${REC.mode === 'rk' ? 'on rk' : ''}">${I('car')} Road-killed <span id="r-rksum">${rkN}</span></button></div>
         <span class="grow"></span>
         <button class="ses-ic ${s.track_on === false ? 'off' : 'on'}" id="r-track" aria-label="Record my route" aria-pressed="${s.track_on !== false}" title="Record my route">${I('route')}</button>
         <button class="ses-ic" id="r-mapbtn" aria-label="Map">${I('map')}</button>
@@ -1036,60 +1041,36 @@ async function openPackPicker(after, forExplore) {
 
 // ═════════════════════════ TOP 100 ═════════════════════════
 function renderAbout() {
-  const Y = '<span class="yes">✓</span>', N = '<span class="no">–</span>';
   const role = S.me?.role === 'admin' ? 'the Admin' : S.me?.role === 'reviewer' ? 'a reviewer' : S.me && !S.me.guest ? 'an observer' : '';
-  const rows = [
-    ['Record checklists, single observations, road-kills and snake rescues', Y, Y, Y],
-    ['Add photos and notes; choose privacy, data licence and whether the route is recorded', Y, Y, Y],
-    ['Life List, bookmarks, Top 100, follow friends by username', Y, Y, Y],
-    ['Export your own data (CSV, Excel, GPX, iNaturalist file)', Y, Y, Y],
-    ['Confirm or question identifications in their packs', N, Y, Y],
-    ['Upload reference photos shown on species pages', N, Y, Y],
-    ['Write species descriptions (shown after the Admin approves them)', N, Y, Y],
-    ['See review flags; second opinion for sensitive and threatened species', N, Y, Y],
-    ['Publish packs, approve descriptions, manage users and roles', N, N, Y],
-    ['Name changes (taxonomy), GBIF / Darwin Core export, backups', N, N, Y],
-  ];
+  const li = (ic, t, d) => `<li>${I(ic)}<div><b>${t}</b><span class="muted">${d}</span></div></li>`;
   $('about').innerHTML = `<div class="about">
-    <h1>About HerpWatch</h1>
-    <p class="lead">HerpWatch records the reptiles and amphibians of a region, one <b>pack</b> at a time. Anyone can record. Every identification is checked by <b>expert reviewers of that pack</b>: herpetologists who know its species, not by votes from the public.${role ? ` You are ${role}.` : ''}</p>
+    <div class="ab-head"><img src="assets/icon.svg?v=3" alt="" width="56" height="56"><div><h1>HerpWatch</h1><p class="muted">Reptiles and amphibians, recorded and checked by experts</p></div></div>
+    <p class="lead">Anyone can record. Every identification is confirmed by the <b>expert reviewers of that pack</b>, not by public votes.${role ? ` You are ${role}.` : ''}</p>
 
-    <h2>What makes it different</h2>
-    <div class="diff">
-      <div class="acard"><h3>${I('shield-check')}Expert-confirmed, not crowd-voted</h3><p class="muted">Citizen scientists record; named reviewers of each pack confirm the identity. Threatened and sensitive species need two reviewers. A reviewer can't confirm their own record.</p></div>
-      <div class="acard"><h3>${I('layers')}Built around regional packs</h3><p class="muted">A pack is a published checklist for a country, state, district or island, kept by its reviewers with names that follow current taxonomy. You record against that list, so mistakes and range errors stand out.</p></div>
-      <div class="acard"><h3>${I('image')}Reference photos by the experts</h3><p class="muted">Species pages show the reviewers' own photos first, each credited, then other open photos. Descriptions are written by reviewers and approved before they appear.</p></div>
-      <div class="acard"><h3>${I('route')}Survey effort that science can use</h3><p class="muted">Timed checklists with observers, distance and "complete list", and a road-kill mode where each dead animal is its own GPS record, so results can be given per hour and per km.</p></div>
-      <div class="acard"><h3>${I('map-pin-off')}Sensitive species protected</h3><p class="muted">Locations of threatened or traded species are blurred on every public page automatically. Friends see only the island or district, never your point.</p></div>
-      <div class="acard"><h3>${I('cloud-upload')}Made for the field</h3><p class="muted">Works with no signal: packs, maps and checklists live on the phone and upload later. Red night mode keeps your night vision.</p></div>
-    </div>
+    <h2>Why HerpWatch</h2>
+    <ul class="ab-list">
+      ${li('shield-check', 'Expert-confirmed', 'Named reviewers check each record; threatened species need two.')}
+      ${li('layers', 'Regional packs', 'You record against a checklist kept by the experts of that region.')}
+      ${li('car', 'Live and road-killed', 'Road surveys count live and dead animals per km of road.')}
+      ${li('cloud-upload', 'Works offline', 'Record with no signal; it uploads later.')}
+    </ul>
 
-    <h2>Who can do what</h2>
-    <table class="roles"><thead><tr><th></th><th>Observer</th><th>Reviewer</th><th>Admin</th></tr></thead><tbody>${rows.map(([t, a, b, c]) => `<tr><td>${t}</td><td>${a}</td><td>${b}</td><td>${c}</td></tr>`).join('')}</tbody></table>
+    <h2>Roles</h2>
+    <ul class="ab-list">
+      ${li('user', 'Observer', 'Records, photos, Life List, exports. Public profile shows the username only.')}
+      ${li('badge-check', 'Reviewer', 'Also confirms identifications, uploads reference photos and writes species notes. Apply from Me › Become a reviewer.')}
+      ${li('settings', 'Admin', 'Publishes packs, approves reviewers and species notes.')}
+    </ul>
 
-    <h2>Observers and reviewers</h2>
-    <div class="acard"><h3>${I('user')}Observer profile</h3><ul>
-      <li>Public: your username, species and checklist counts, lifers, Top 100 rank. Never your name, e-mail or phone.</li>
-      <li>Private unless you choose: exact points, place names, your route, imported lists.</li>
-      <li>You get a note when a reviewer confirms, questions or corrects your record, and you can reply.</li></ul></div>
-    <div class="acard"><h3>${I('shield-check')}Reviewer profile</h3><ul>
-      <li>Everything an observer has: reviewers keep recording like everyone else.</li>
-      <li>Shown with their area of expertise and the packs they review; credited on the photos and descriptions they contribute.</li>
-      <li>Each decision is recorded with the reviewer and the reason, so records stay traceable.</li></ul></div>
-    <div class="acard"><h3>${I('user-plus')}Becoming a reviewer</h3><p>Any observer can apply from <b>Me › Become a reviewer</b>, naming the packs and groups they know, with field experience or publications. The Admin checks and approves. A reviewer can also step back to being an observer at any time.</p>
-      <p class="muted" style="margin-top:6px">Suggested path: record well for a while (photos, notes, complete checklists), then apply for one pack and one group (for example, the snakes of the Andamans) before taking on more.</p></div>
+    <h2>How the data is used</h2>
+    <ul class="ab-list">
+      ${li('map-pin', 'Road-kill hotspots', 'Kills per 100 km show the road stretches that need crossings, signs or speed limits.')}
+      ${li('map', 'Distribution', 'Verified records map where species live and when they are active.')}
+      ${li('share', 'Shared responsibly', 'With researchers and the Forest Department under your chosen licence. Sensitive locations are always hidden.')}
+    </ul>
 
-    <h2>How the data helps conservation</h2>
-    <div class="acard"><h3>${I('car')}Road-kill hotspots</h3><p>Road-killed records and the km surveyed give kills per 100 km by species, group, month and road. Clusters about 1 km long show the stretches that need action: signs, speed breakers, culverts and underpasses, or seasonal limits during monsoon movement.</p></div>
-    <div class="acard"><h3>${I('map')}Where species live, and when</h3><p>Verified records build distribution maps and month-by-month activity for each pack: evidence for IUCN Red List assessments, for finding the patches of habitat that matter most, and for protected-area planning.</p></div>
-    <div class="acard"><h3>${I('trending-up')}Change over the years</h3><p>Repeated checklists with effort data show whether species are declining or spreading, including introduced species.</p></div>
-    <div class="acard"><h3>${I('route')}Snake rescues</h3><p>Rescue and release logs show where people and snakes meet most, which species are involved, and how far animals are moved, to improve release practice.</p></div>
-    <div class="acard"><h3>${I('share')}Shared responsibly</h3><p>Verified records can be shared with the Forest Department, researchers and GBIF under the licence each observer chooses (CC0, CC BY or CC BY-NC). Sensitive locations are never published, and photos keep their credit.</p></div>
-
-    <h2>Privacy</h2>
-    <p>Your records belong to you; only you can change them. Unsent records on a shared phone upload only for the account that made them. You can turn off route recording at any time.</p>
-
-    <p class="small muted" style="margin-top:24px">Maps: © OpenStreetMap contributors (ODbL) and Natural Earth. Photos from iNaturalist are shown with their authors' credits and licences. Occurrence data checked against GBIF.</p>
+    <p class="small muted" style="margin-top:18px">Your records belong to you. Friends see only the island or district, never your exact point.</p>
+    <div class="ab-credit"><b>Developed by B. Sumit Kumar Rao</b><span class="muted small">Maps © OpenStreetMap contributors (ODbL) and Natural Earth · photos credited to their authors</span></div>
   </div>`;
 }
 function renderTopPage() { $('top').innerHTML = '<div id="ex-top"></div>'; renderTop(); }
@@ -1351,6 +1332,7 @@ async function openObservation(opts = {}) {
     sex: '', life_stage: '', habitat: '', microhabitat: '', behaviour: '', activity: '', weather: ses?.weather || '', temperature_c: null, notes: '',
     privacy: U.lsGet('hw_privacy', defPrivacy), photos: [], _photos: [], date_precision: 'day',
   };
+  if (!base && opts.roadkill) Object.assign(o, { mortality: 'roadkill', behaviour: 'dead', microhabitat: 'road' });
   o._photos = o._photos || [];
   const existingPhotos = (base?.photo_rows || []).map((p) => ({ ...p, saved: true }));
   const isNew = !base;
@@ -1372,9 +1354,10 @@ async function openObservation(opts = {}) {
       : `<div class="typeahead"><input id="o-sp" placeholder="Type a common or scientific name…" autocomplete="off" value="${esc(o.species_text || '')}"><div class="ta-list hidden" id="o-ta"></div></div>
          <p class="tiny muted" style="margin-top:4px">Not sure? Type what you think it is and add a photo; a reviewer can help.</p>`;
   };
-  openSheet(`<h2>${isNew ? 'New observation' : 'Edit observation'}</h2>
+  openSheet(`<h2 id="o-title">${isNew ? (o.mortality === 'roadkill' ? 'New road-kill' : 'New observation') : 'Edit observation'}</h2>
     ${locked ? `<div class="note">${I('badge-check')}<span>Verified record: changing species, count, place or time sends it back for review.</span></div>` : ''}
     <div class="fld"><label>What did you see?</label><div id="o-spbox">${speciesBlock()}</div></div>
+    <div class="fld"><div class="seg2 rkseg" data-seg="mortality"><button type="button" data-k="" class="${o.mortality !== 'roadkill' ? 'on' : ''}">Alive</button><button type="button" data-k="roadkill" class="${o.mortality === 'roadkill' ? 'on' : ''}">${I('car')} Road-killed</button></div></div>
     <div class="obs-row2">
       <div class="fld"><label for="o-count">How many?</label><div class="cnt big"><button type="button" id="o-minus" aria-label="One less">−</button><input id="o-count" type="number" min="0" inputmode="numeric" value="${+o.count || 1}"><button type="button" class="plus" id="o-plus" aria-label="One more">+</button></div></div>
       <div class="fld"><label>Photos</label><div class="photos" id="o-photos"></div></div>
@@ -1416,6 +1399,12 @@ async function openObservation(opts = {}) {
   body.querySelectorAll('[data-seg]').forEach((g) => g.addEventListener('click', (e) => {
     const b = e.target.closest('button'); if (!b) return;
     o[g.dataset.seg] = b.dataset.k; g.querySelectorAll('button').forEach((x) => x.classList.toggle('on', x === b));
+    if (g.dataset.seg === 'mortality') {   // the Alive / Road-killed switch and Condition under More details stay in step
+      body.querySelectorAll('[data-seg="mortality"]').forEach((m) => m.querySelectorAll('button').forEach((x) => x.classList.toggle('on', x.dataset.k === b.dataset.k)));
+      if (b.dataset.k === 'roadkill') { if (!o.microhabitat) { o.microhabitat = 'road'; if ($('o-micro')) $('o-micro').value = 'road'; } }
+      else if (!b.dataset.k && o.behaviour === 'dead') { o.behaviour = ''; if ($('o-beh')) $('o-beh').value = ''; }
+      if (isNew && $('o-title')) $('o-title').textContent = b.dataset.k === 'roadkill' ? 'New road-kill' : 'New observation';
+    }
     if (g.dataset.seg === 'privacy') U.lsSet('hw_privacy', b.dataset.k);
     if (g.dataset.seg === 'mortality' && b.dataset.k && !o.behaviour) { o.behaviour = 'dead'; $('o-beh').value = 'dead'; }
     privNote();
@@ -1689,61 +1678,112 @@ async function checklistCard(s, obs, { w, h }) {
   const c = document.createElement('canvas'); c.width = w; c.height = h; const g = c.getContext('2d');
   const INK = '#1b2430', MUTED = '#5f6b78', BLUE = '#2b5d8c', RUF = '#a24b1f', LINE = '#e3e8ee', BG = '#f6f7f9';
   g.fillStyle = '#fff'; g.fillRect(0, 0, w, h);
-  const P = 64, BAND = P + 270;
-  g.fillStyle = INK; g.fillRect(0, 0, w, BAND);
-  // header: the Scale logo, date, place
-  g.save(); g.translate(P, P); g.strokeStyle = 'rgba(255,255,255,.35)'; g.lineWidth = 2; g.beginPath(); g.roundRect(1, 1, 82, 82, 20); g.stroke();
-  g.strokeStyle = '#fff'; g.lineWidth = 1.7 * 2.6; g.lineCap = g.lineJoin = 'round'; g.translate(11, 11); g.scale(2.6, 2.6); g.lineWidth = 1.7;
-  g.stroke(new Path2D('M12 3l7.5 4.3v9.4L12 21l-7.5-4.3V7.3z')); g.stroke(new Path2D('M12 7.5v9')); g.stroke(new Path2D('M8.6 9.5 12 7.5l3.4 2')); g.restore();
-  const date = new Date(s.started_at);
-  g.fillStyle = '#fff'; g.font = '700 46px Inter, sans-serif'; g.textBaseline = 'alphabetic';
-  g.fillText(date.toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' }), P + 108, P + 42);
-  const place = [regionName(s.island_code), regionName(s.district_code), regionName(s.state_code)].filter(Boolean).filter((x, i, a) => a.indexOf(x) === i).slice(0, 2).join(', ') || packName();
-  g.fillStyle = '#b9c4d0'; g.font = '500 28px Inter, sans-serif'; g.fillText(fitText(g, place, w - P * 2 - 108), P + 108, P + 82);
-  // stats row
+  const P = 64;
+  // what was found: live animals per species, road-kills counted apart; grouped Snakes first, then lizards … frogs, toads
   const live = obs.filter((o) => o.mortality !== 'roadkill'), rk = obs.filter((o) => o.mortality === 'roadkill');
-  const spp = new Set(live.map((o) => o.species_id || o.species_text)).size;
-  const stats = [[spp, spp === 1 ? 'species' : 'species'], [live.reduce((a, o) => a + (o._x ? 0 : +o.count || 0), 0), 'animals'], [`${Math.round(s.duration_min || 0)}`, 'minutes']];
-  if (s.distance_km != null && +s.distance_km > 0) stats.push([(+s.distance_km).toFixed(1), 'km']);
-  if (rk.length) stats.push([rk.length, 'road-killed']);
-  let y = P + 150; const sw = (w - P * 2) / stats.length;
-  stats.forEach(([n, l], i) => { const x = P + i * sw; g.fillStyle = l === 'road-killed' ? '#ff9a8c' : '#fff'; g.font = '700 56px Inter, sans-serif'; g.fillText(String(n), x, y + 50); g.fillStyle = '#b9c4d0'; g.font = '500 24px Inter, sans-serif'; g.fillText(l, x, y + 84); });
-  y = BAND + 44;
-  // species list, grouped as in the pack (taxonomic order)
-  const order = Object.fromEntries((packEntries(s.pack || PACK()) || []).map((e) => [e.id, e.n]));
+  const ents = packEntries(s.pack || PACK()) || [], entOf = Object.fromEntries(ents.map((e) => [e.id, e]));
   const seen = new Map();
-  for (const o of live) { const k = o.species_id || 'x:' + o.species_text; const cur = seen.get(k); seen.set(k, { o, n: (cur?.n || 0) + (o._x ? 0 : +o.count || 0), x: o._x }); }
-  const rows = [...seen.values()].sort((a, b) => (order[a.o.species_id] ?? 1e6) - (order[b.o.species_id] ?? 1e6)).map(({ o, n, x }) => {
-    const sp = byId(o.species_id); return { common: sp?.common || o.species_text || 'Unidentified', sci: sp?.sci || '', end: isEnd(packEntries(s.pack || PACK())?.find?.((e) => e.id === o.species_id)?.tag), n: x && !n ? 'X' : String(n || 1) };
-  });
-  const foot = 90, avail = h - y - foot - P / 2;
+  for (const o of obs) {
+    const k = o.species_id || 'x:' + o.species_text, cur = seen.get(k) || { o, n: 0, d: 0, x: false };
+    if (o.mortality === 'roadkill') cur.d += +o.count || 1; else { cur.n += o._x ? 0 : +o.count || 0; cur.x = cur.x || !!o._x || !cur.n; }
+    seen.set(k, cur);
+  }
+  const CORD = Object.keys(CATS);
+  const rows0 = [...seen.values()].map(({ o, n, d, x }) => {
+    const e = entOf[o.species_id], sp = byId(o.species_id);
+    return { cat: catOf(e || { id: o.species_id, group: sp?.group }), ord: e?.n ?? 1e6, common: sp?.common || o.species_text || 'Unidentified', sci: sp?.sci || '', end: isEnd(e?.tag), n: d && !n && !x ? '' : x && !n ? 'X' : String(n || 1), d };
+  }).sort((p, q) => CORD.indexOf(p.cat) - CORD.indexOf(q.cat) || p.ord - q.ord);
+  const groups = CORD.map((k) => [k, rows0.filter((r) => r.cat === k)]).filter(([, l]) => l.length);
+  const rows = groups.flatMap(([k, l]) => [{ head: `${CATS[k]} · ${l.length}` }, ...l]);
+  const spp = new Set(live.map((o) => o.species_id || o.species_text)).size;
+  const BAND = P + (groups.length ? 420 : 300);
+  g.fillStyle = INK; g.fillRect(0, 0, w, BAND);
+  g.fillStyle = BLUE; g.fillRect(0, BAND - 8, w, 8);
+  // header: the Scale logo on its slate tile, the name, date and place
+  g.save(); g.translate(P, P); g.fillStyle = '#2a3646'; g.beginPath(); g.roundRect(0, 0, 92, 92, 22); g.fill();
+  g.strokeStyle = '#fff'; g.lineCap = g.lineJoin = 'round'; g.translate(10, 10); g.scale(3, 3); g.lineWidth = 1.7;
+  g.stroke(new Path2D('M12 3l7.5 4.3v9.4L12 21l-7.5-4.3V7.3z')); g.stroke(new Path2D('M12 7.5v9')); g.stroke(new Path2D('M8.6 9.5 12 7.5l3.4 2')); g.restore();
+  const date = new Date(s.started_at), X0 = P + 120;
+  g.textBaseline = 'alphabetic';
+  g.fillStyle = '#8fb3d6'; g.font = '700 22px Inter, sans-serif'; g.fillText('HERPWATCH  ·  ' + (s.survey_type && SURVEY_TYPES[s.survey_type] ? SURVEY_TYPES[s.survey_type].toUpperCase() : 'CHECKLIST'), X0, P + 22);
+  g.fillStyle = '#fff'; g.font = '700 46px Inter, sans-serif'; g.fillText(date.toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' }), X0, P + 66);
+  const place = [regionName(s.island_code), regionName(s.district_code), regionName(s.state_code)].filter(Boolean).filter((x, i, a) => a.indexOf(x) === i).slice(0, 2).join(', ') || packName();
+  g.fillStyle = '#b9c4d0'; g.font = '500 26px Inter, sans-serif'; g.fillText(fitText(g, place, w - X0 - P), X0, P + 100);
+  // stats row
+  const stats = [[spp, 'species'], [live.reduce((a, o) => a + (o._x ? 0 : +o.count || 0), 0), 'animals'], [`${Math.round(s.duration_min || 0)}`, 'minutes']];
+  if (s.distance_km != null && +s.distance_km > 0) stats.push([(+s.distance_km).toFixed(1), 'km']);
+  if (rk.length) stats.push([rk.reduce((a, o) => a + (+o.count || 1), 0), 'road-killed']);
+  let y = P + 150; const sw = (w - P * 2) / stats.length;
+  stats.forEach(([n, l], i) => { const x = P + i * sw; g.fillStyle = l === 'road-killed' ? '#ff9a8c' : '#fff'; g.font = '700 54px Inter, sans-serif'; g.fillText(String(n), x, y + 50); g.fillStyle = '#b9c4d0'; g.font = '500 22px Inter, sans-serif'; g.fillText(l, x, y + 80); });
+  // groups row: silhouette, species count and name for each group found (Snakes first)
+  if (groups.length) {
+    const gy = P + 268, gh = 96, gw = (w - P * 2) / Math.min(groups.length, 5), two = groups.length > 5;
+    groups.forEach(([k, l], i) => {
+      const col = i % (two ? Math.ceil(groups.length / 2) : 5), row = two ? Math.floor(i / Math.ceil(groups.length / 2)) : 0;
+      const cw = two ? (w - P * 2) / Math.ceil(groups.length / 2) : gw, x = P + col * cw, yy = gy + row * (gh / (two ? 1.9 : 1));
+      const sc = two ? 0.62 : 0.85;
+      g.save(); g.translate(x, yy); g.scale(sc, sc); g.fillStyle = '#8fb3d6';
+      for (const m of (CAT_ICON[k] || '').matchAll(/<path d="([^"]+)"([^>]*)\/>/g)) { if (/fill="none"/.test(m[2])) { g.strokeStyle = '#8fb3d6'; g.lineWidth = 2.4; g.stroke(new Path2D(m[1])); } else g.fill(new Path2D(m[1])); }
+      g.restore();
+      const tx = x + 64 * sc + 10;
+      g.fillStyle = '#fff'; g.font = `700 ${two ? 32 : 38}px Inter, sans-serif`; g.fillText(String(l.length), tx, yy + (two ? 30 : 32));
+      if (two) { const nw = g.measureText(String(l.length)).width; g.fillStyle = '#b9c4d0'; g.font = '500 20px Inter, sans-serif'; g.fillText(fitText(g, CATS[k].toLowerCase(), cw - (tx - x) - nw - 18), tx + nw + 8, yy + 30); }
+      else { g.fillStyle = '#b9c4d0'; g.font = '500 20px Inter, sans-serif'; g.fillText(fitText(g, CATS[k].toLowerCase(), cw - (tx - x) - 8), tx, yy + 60); }
+    });
+  }
+  y = BAND + 40;
+  const foot = 110, avail = h - y - foot - P / 3;
   let fit = null;
   for (let size = 40; size >= 11 && !fit; size -= 1) for (const two of [true, false]) {
     if (fit || (two && size < 16)) continue;
     for (const cols of [1, 2, 3, 4]) {
       if ((cols > 1 && size > 26) || (cols > 2 && size > 22) || (cols > 3 && size > 16)) break;
       const lh = two ? size * 2.2 : size * 1.42, per = Math.floor(avail / lh);
-      if (per * cols >= rows.length) { fit = { size, cols, two, lh, per: Math.ceil(rows.length / cols) }; break; }
+      if (per * cols >= rows.length + cols) { fit = { size, cols, two, lh, per: Math.ceil(rows.length / cols) }; break; }
     }
   }
   if (!fit) fit = { size: 11, cols: 4, two: false, lh: 15.6, per: Math.floor(avail / 15.6) };
+  // a group heading never sits alone at the bottom of a column
+  const placed = []; { let col = 0, row = 0; for (let i = 0; i < rows.length; i++) { if (row >= fit.per || (rows[i].head && row === fit.per - 1)) { col++; row = 0; } placed.push({ r: rows[i], col, row }); row++; } }
   const gap = fit.cols > 2 ? 26 : 36, colW = (w - P * 2 - (fit.cols - 1) * gap) / fit.cols;
-  rows.slice(0, fit.per * fit.cols).forEach((r, i) => {
-    const col = Math.floor(i / fit.per), row = i % fit.per, x = P + col * (colW + gap), yy = y + row * fit.lh + fit.size;
-    g.font = `600 ${fit.size}px Inter, sans-serif`; const nW = g.measureText(r.n).width;
-    g.fillStyle = BLUE; g.textAlign = 'right'; g.fillText(r.n, x + colW, yy); g.textAlign = 'left';
-    g.fillStyle = r.end ? RUF : INK; g.fillText(fitText(g, r.common, colW - nW - 14), x, yy);
+  const shown = placed.filter((q) => q.col < fit.cols);
+  shown.forEach(({ r, col, row }) => {
+    const x = P + col * (colW + gap), yy = y + row * fit.lh + fit.size;
+    if (r.head) { g.fillStyle = BLUE; g.font = `700 ${Math.max(11, Math.round(fit.size * 0.78))}px Inter, sans-serif`; g.fillText(r.head.toUpperCase(), x, yy - (fit.two ? -fit.size * 0.5 : 0)); g.fillStyle = LINE; g.fillRect(x, yy + (fit.two ? fit.size * 0.8 : fit.size * 0.3), colW, 2); return; }
+    g.font = `600 ${fit.size}px Inter, sans-serif`;
+    let nx = x + colW; g.textAlign = 'right';
+    if (r.d) { g.fillStyle = '#c2352b'; const t = '†' + r.d; g.fillText(t, nx, yy); nx -= g.measureText(t).width + (r.n ? fit.size * 0.5 : 0); }
+    if (r.n) { g.fillStyle = BLUE; g.fillText(r.n, nx, yy); nx -= g.measureText(r.n).width; }
+    g.textAlign = 'left';
+    g.fillStyle = r.end ? RUF : INK; g.fillText(fitText(g, r.common, nx - x - 14), x, yy);
     if (fit.two && r.sci) { g.fillStyle = MUTED; g.font = `italic 400 ${Math.round(fit.size * 0.8)}px Inter, sans-serif`; g.fillText(fitText(g, r.sci, colW - 10), x, yy + fit.size * 1.05); }
   });
-  if (rows.length > fit.per * fit.cols) { g.fillStyle = MUTED; g.font = '500 22px Inter, sans-serif'; g.fillText(`+ ${rows.length - fit.per * fit.cols} more`, P, h - foot - 10); }
+  const left = placed.length - shown.length;
+  if (left > 0) { g.fillStyle = MUTED; g.font = '500 22px Inter, sans-serif'; g.fillText(`+ ${placed.slice(shown.length).filter((q) => !q.r.head).length} more`, P, h - foot - 10); }
   if (!rows.length) { g.fillStyle = MUTED; g.font = '500 30px Inter, sans-serif'; g.fillText('No species found: a survey that found nothing is useful data too.', P, y + 40); }
-  // footer
+  // footer: where it was recorded, the legend, and who made the app
   g.fillStyle = LINE; g.fillRect(P, h - foot, w - P * 2, 2);
-  g.fillStyle = MUTED; g.font = '500 24px Inter, sans-serif'; g.fillText(fitText(g, `Recorded with HerpWatch · ${packName(s.pack)} pack${S.me?.username ? ' · @' + S.me.username : ''}`, w - P * 2 - 140), P, h - foot + 50);
-  g.fillStyle = RUF; g.textAlign = 'right'; g.font = '600 22px Inter, sans-serif'; g.fillText(rows.some((r) => r.end) ? '● endemic' : '', w - P, h - foot + 50); g.textAlign = 'left';
+  g.fillStyle = MUTED; g.font = '500 22px Inter, sans-serif'; g.fillText(fitText(g, `Recorded with HerpWatch · ${packName(s.pack)} pack${S.me?.username ? ' · @' + S.me.username : ''}`, w - P * 2 - 300), P, h - foot + 44);
+  g.fillStyle = '#8a95a1'; g.font = '500 19px Inter, sans-serif'; g.fillText('HerpWatch app developed by B. Sumit Kumar Rao', P, h - foot + 76);
+  g.textAlign = 'right'; g.font = '600 20px Inter, sans-serif';
+  const leg = [rows.some((r) => r.end) && [RUF, '● endemic'], rows.some((r) => r.d) && ['#c2352b', '† road-killed']].filter(Boolean);
+  let lx = w - P; for (const [col, t] of leg.reverse()) { g.fillStyle = col; g.fillText(t, lx, h - foot + 44); lx -= g.measureText(t).width + 22; }
+  g.textAlign = 'left';
   return new Promise((ok) => c.toBlob(ok, 'image/png'));
 }
 function fitText(g, t, max) { if (g.measureText(t).width <= max) return t; while (t.length > 1 && g.measureText(t + '…').width > max) t = t.slice(0, -1); return t + '…'; }
+/** a road transect at a glance: live and road-killed animals per species (only when something was road-killed) */
+function liveDeadTable(obs, s) {
+  if (!obs.some((o) => o.mortality === 'roadkill')) return '';
+  const m = new Map();
+  for (const o of obs) { const k = o.species_id || 'x:' + o.species_text, r = m.get(k) || { o, live: 0, dead: 0 }; if (o.mortality === 'roadkill') r.dead += +o.count || 1; else r.live += +o.count || 0; m.set(k, r); }
+  const rows = [...m.values()].sort((a, b) => b.dead - a.dead || b.live - a.live);
+  const L = rows.reduce((a, r) => a + r.live, 0), D = rows.reduce((a, r) => a + r.dead, 0), km = +s.distance_km || 0;
+  return `<h4 style="margin-top:14px">Live and road-killed</h4><div class="card ldt"><table><thead><tr><th>Species</th><th>Live</th><th>Road-killed</th></tr></thead><tbody>
+    ${rows.map((r) => `<tr><td>${esc(spName(r.o))}</td><td>${r.live || '–'}</td><td class="d">${r.dead || '–'}</td></tr>`).join('')}</tbody>
+    <tfoot><tr><td>Total</td><td>${L}</td><td class="d">${D}</td></tr></tfoot></table>
+    ${km > 0 ? `<p class="small muted" style="margin:8px 12px 10px">${(D / km * 100).toFixed(1)} road-kills per 100 km over ${dist(km)}</p>` : ''}</div>`;
+}
 async function openSessionDetail(id) {
   const s = allMySessions().find((x) => x.id === id); if (!s) return;
   const obs = allMyObs().filter((o) => o.trip_id === id);
@@ -1752,7 +1792,8 @@ async function openSessionDetail(id) {
     <dl class="kvgrid"><dt>Duration</dt><dd>${Math.round(s.duration_min || 0)} min${s.paused_min ? ` (+${s.paused_min} min paused)` : ''}</dd><dt>Distance</dt><dd>${s.distance_km == null ? 'Not recorded' : dist(+s.distance_km)}</dd>
       <dt>Place</dt><dd>${esc([s.location_name, regionName(s.island_code), regionName(s.district_code), regionName(s.state_code)].filter(Boolean).join(' · ') || '—')}</dd>
       ${s.lat != null ? `<dt>Start</dt><dd>${(+s.lat).toFixed(5)}, ${(+s.lng).toFixed(5)}${s.start_accuracy_m != null ? ` ±${s.start_accuracy_m} m` : ''}${s.start_elevation_m != null ? ` · ${s.start_elevation_m} m` : ''}</dd>` : ''}
-      <dt>Observers</dt><dd>${s.observers || 1}</dd>${s.weather ? `<dt>Weather</dt><dd>${esc(s.weather)}</dd>` : ''}<dt>Complete list</dt><dd>${s.complete ? 'Yes' : 'No'}</dd>${s.notes ? `<dt>Notes</dt><dd>${esc(s.notes)}</dd>` : ''}</dl>
+      <dt>Observers</dt><dd>${s.observers || 1}</dd>${s.weather ? `<dt>Weather</dt><dd>${esc(s.weather)}</dd>` : ''}${s.notes ? `<dt>Notes</dt><dd>${esc(s.notes)}</dd>` : ''}</dl>
+    ${liveDeadTable(obs, s)}
     <h4 style="margin-top:14px">${obs.length} observation${obs.length === 1 ? '' : 's'}</h4><div class="card" style="margin-top:6px">${obs.map(obsRow).join('') || '<div class="empty small">None</div>'}</div>
     <button class="btn primary btn-block" id="sd-share" style="margin-top:14px">${I('image')} Share as an image</button>
     ${s._pending || s.shared_from ? '' : `<button class="btn btn-block" id="sd-co" style="margin-top:8px">${I('user-plus')} Share with co-observers</button><p class="small muted" id="sd-colist" style="margin:6px 2px 0"></p>`}
@@ -2097,7 +2138,7 @@ async function renderSpeciesPage() {
           <div class="crumbs">${esc(CATS[catOf(s)])} <span>›</span> ${esc(s.family || '')} <span>›</span> <i>${esc(s.genus || s.sci.split(' ')[0])}</i></div></div>
           ${calls.length ? `<button class="sp-sound" id="sp-play" aria-label="Play call">${I('play')}</button>` : ''}</div>
         <div class="chips" style="margin-top:10px">${tag ? `<span class="tagpill ${isEnd(tag) ? 'end' : ''}">${esc(TAGS[tag] || tag)}</span>` : ''}${isEnd(tag) ? pills(s).replace(/<span class="pill end">Endemic<\/span>/, '') : pills(s)}</div>
-        <div class="sp-actions"><button class="btn primary grow" id="sp-rec">${I('plus')} ${SES() && !SES().stopped ? 'Add to my checklist' : 'Log an observation'}</button><button class="btn wishbtn ${isWished(id) ? 'on' : ''}" id="sp-wish" aria-label="${isWished(id) ? 'Remove bookmark' : 'Bookmark'}" aria-pressed="${isWished(id)}">${I(isWished(id) ? 'bookmark-check' : 'bookmark')}</button></div>
+        <div class="sp-actions"><button class="btn primary grow" id="sp-rec">${I('plus')} ${SES() && !SES().stopped ? 'Add to my checklist' : 'Log an observation'}</button><button class="btn rkbtn" id="sp-rk" aria-label="Log a road-kill of this species" title="Road-killed">${I('car')}<span>Road-kill</span></button><button class="btn wishbtn ${isWished(id) ? 'on' : ''}" id="sp-wish" aria-label="${isWished(id) ? 'Remove bookmark' : 'Bookmark'}" aria-pressed="${isWished(id)}">${I(isWished(id) ? 'bookmark-check' : 'bookmark')}</button></div>
         <div class="mycard"><h3>My observations</h3>${mine.length
           ? `<p class="small muted">${mine.length} record${mine.length > 1 ? 's' : ''} · first ${esc(fmtObsDate(mine[0]))}${mine.length > 1 ? ` · last ${esc(fmtObsDate(mine[mine.length - 1]))}` : ''}</p>${mine.slice(-4).reverse().map((o) => `<button class="myob" data-obs="${esc(o.id)}">${I('circle-check')}<span class="grow">${esc(fmtObsDate(o))}${o.count > 1 ? ' · ' + o.count : ''}<br><span class="tiny muted">${esc(o.location_name || regionName(o.island_code || o.district_code || o.state_code) || 'No place saved')}</span></span>${I('chevron-right')}</button>`).join('')}`
           : `<p class="small muted">You haven't recorded this species yet. You can log it with an exact date, a rough month or year, or no date at all.</p>`}</div>
@@ -2130,6 +2171,7 @@ async function renderSpeciesPage() {
     $('sp-back').onclick = () => { const b = spPage.back || 'explore'; show(b === 'species' ? 'explore' : b); };
     $('sp-share').onclick = async () => { const text = `${s.common} (${s.sci}) on ${HW.C.APP_NAME}`; try { if (navigator.share) await navigator.share({ title: s.common, text, url: location.href.split('#')[0] }); else { await navigator.clipboard.writeText(text); toast('Copied'); } } catch {} };
     $('sp-play') && ($('sp-play').onclick = () => { const a = $('sp-a0'); if (a) a.paused ? a.play() : a.pause(); });
+    $('sp-rk').onclick = () => { const x = SES(); if (x && !x.stopped) { addCarcass(id); toast(`Road-killed ${s.common} added to your checklist`); } else openObservation({ standalone: true, species: id, roadkill: true }); };
     $('sp-rec').onclick = () => { const x = SES(); if (x && !x.stopped) { setCount(id, (entryOf(x, id)?.count || 0) + 1); toast(`${s.common} added to your checklist`); show('submit'); } else openObservation({ standalone: true, species: id }); };
     $('sp-wish').onclick = async () => { const on = await toggleWish(id); toast(on ? 'Bookmarked: find it under Life List › Bookmarks' : 'Bookmark removed'); draw(); };
     el.querySelectorAll('.myob[data-obs]').forEach((b) => (b.onclick = () => openObsDetail(b.dataset.obs)));

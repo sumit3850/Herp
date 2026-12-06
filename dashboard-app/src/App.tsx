@@ -19,7 +19,8 @@ import { SubmissionsPage } from "@/pages/submissions";
 import { ChecklistsPage } from "@/pages/checklists";
 import { SpeciesPage } from "@/pages/species";
 import { ProposalsPage, RegionsPage, SettingsPage } from "@/pages/governance";
-import { AuditPage, FeedbackPage, MapPage, PacksPage, ReportsPage, RoadkillPage, UsersPage } from "@/pages/manage";
+import { AuditPage, FeedbackPage, MapPage, PacksPage, ReportsPage, RoadkillPage } from "@/pages/manage";
+import { UsersPage } from "@/pages/users";
 
 /* ── theme: system by default, toggle persists ── */
 function useTheme() {

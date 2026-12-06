@@ -83,6 +83,7 @@ export function DataProvider({ hw, me, children }: { hw: HWGlobal; me: Profile; 
   }, [hw, isAdmin, toast]);
 
   React.useEffect(() => { reload(); }, [reload]);
+  React.useEffect(() => { hw.api.touchLastSeen?.(); }, [hw]);   // "last active" on the Users page
 
   const value = React.useMemo<DataState>(() => {
     const spById = Object.fromEntries(s.species.map((x) => [x.id, x]));

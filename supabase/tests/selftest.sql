@@ -26,7 +26,8 @@ declare
   S1 uuid := '00000000-0000-4000-8000-0000000b0001';
   RS uuid := '00000000-0000-4000-8000-0000000c0001';
   g_pack text; g_region text; other_sp text; sens_sp text; any_sp text; extra_sp text;
-  n bigint; v text; b boolean;
+  n bigint; v text; b boolean; j jsonb;
+  T11 uuid := '00000000-0000-4000-8000-0000000a0011';  -- field user's road survey checklist (v11)
   claims_anon constant text := '{"role":"anon"}';
 begin
   begin  -- everything below is undone by the exception at the end
@@ -370,8 +371,10 @@ begin
       select count(*) into n from public.public_leaderboard(null, null, null, 50);
       r := r || jsonb_build_object('a','9 privacy','t','leaderboard is public (species counts only, no locations)','ok', true,'d', n || ' recorders');
     exception when others then r := r || jsonb_build_object('a','9 privacy','t','leaderboard is public','ok', false,'d', sqlerrm); end;
-    select count(*) into n from public.nearby_species(11.5555, 92.6666, 5, 3650) ns where ns.species_id = any_sp;
-    r := r || jsonb_build_object('a','9 privacy','t','"likely species nearby" works without exposing locations','ok', n = 1,'d', '');
+    -- S1 (public) is ~3 km from this point: found although a tiny radius is asked for (it is raised to 5 km)
+    select count(*) into n from public.nearby_species(11.6282, 92.7034, 0.01, 3650) ns where ns.species_id = other_sp;   -- S1 was re-identified as other_sp
+    select sensitive into b from public.species_index where id = other_sp;
+    r := r || jsonb_build_object('a','9 privacy','t','"likely species nearby" works without exposing locations (radius at least 5 km)','ok', n = case when b then 0 else 1 end,'d', n || ' found');
     reset role;
     -- ── species media: reviewers add photos / videos / papers; users can't ─────
     perform set_config('request.jwt.claims', json_build_object('sub', RV, 'role', 'authenticated')::text, true);
@@ -524,6 +527,160 @@ begin
       r := r || jsonb_build_object('a','11 friends','t','unfollow removes their records from Home','ok', n = 0,'d', n || ' rows');
       reset role;
     exception when others then reset role; r := r || jsonb_build_object('a','11 friends','t','friends','ok', false,'d', sqlerrm); end;
+
+    -- ── user management and road-kill report (v11) ───────────────────────────
+    begin
+      reset role;
+      perform set_config('request.jwt.claims', '', true); perform set_config('request.jwt.claim.sub', '', true);
+      -- the field user's 10 km road checklist with 3 road-killed animals (2 records), and one incidental road-kill;
+      -- with the 12.5 km logger survey above (1 carcass): 22.5 km, 4 kills on surveys → 17.78 per 100 km
+      insert into public.trips (id, user_id, region_code, protocol, survey_type, status, started_at, ended_at, distance_km)
+        values (T11, F, g_region, 'traveling', 'road', 'completed', now() - interval '5 hours', now() - interval '4 hours', 10);
+      insert into public.sightings (id, trip_id, user_id, species_id, count, lat, lng, region_code, mortality, observed_at) values
+        ('00000000-0000-4000-8000-0000000e0001', T11, F, any_sp, 1, 11.6612, 92.7301, g_region, 'roadkill', now() - interval '270 minutes'),
+        ('00000000-0000-4000-8000-0000000e0002', T11, F, other_sp, 2, 11.6618, 92.7305, g_region, 'roadkill', now() - interval '260 minutes'),
+        ('00000000-0000-4000-8000-0000000e0003', null, F, any_sp, 1, 11.70, 92.80, g_region, 'roadkill', now() - interval '1 hour');
+
+      -- signed-out visitor
+      perform set_config('request.jwt.claims', claims_anon, true);
+      set local role anon;
+      begin perform public.roadkill_report(g_region, null, null); r := r || jsonb_build_object('a','14 road-kill report','t','visitors cannot run the road-kill report','ok', false,'d', 'report returned');
+      exception when others then r := r || jsonb_build_object('a','14 road-kill report','t','visitors cannot run the road-kill report','ok', true,'d', sqlerrm); end;
+      begin perform * from public.admin_users(); r := r || jsonb_build_object('a','15 users','t','visitors cannot list users','ok', false,'d', 'listed');
+      exception when others then r := r || jsonb_build_object('a','15 users','t','visitors cannot list users','ok', true,'d', sqlerrm); end;
+      reset role;
+
+      -- field user
+      perform set_config('request.jwt.claims', json_build_object('sub', F, 'role', 'authenticated')::text, true);
+      perform set_config('request.jwt.claim.sub', F::text, true);
+      set local role authenticated;
+      select public.roadkill_report(g_region, null, null) into j;
+      r := r || jsonb_build_object('a','14 road-kill report','t','survey km = logger surveys + road / road-kill checklists','ok', (j->'totals'->>'km')::numeric = 22.5 and (j->'totals'->>'surveys')::int = 2,'d', (j->'totals'->>'km') || ' km on ' || (j->'totals'->>'surveys') || ' surveys');
+      r := r || jsonb_build_object('a','14 road-kill report','t','kills per 100 km count only kills on surveys','ok', (j->'totals'->>'kills_on_surveys')::int = 4 and (j->'totals'->>'incidental_kills')::int = 1 and (j->'totals'->>'per_100km')::numeric = 17.78,'d', (j->'totals'->>'kills_on_surveys') || ' on surveys, ' || (j->'totals'->>'incidental_kills') || ' incidental, ' || coalesce(j->'totals'->>'per_100km', 'null') || ' /100 km');
+      r := r || jsonb_build_object('a','14 road-kill report','t','breakdowns by group, species, month and road, and ~1 km hotspots','ok', jsonb_array_length(j->'by_group') > 0 and jsonb_array_length(j->'by_species') >= 2 and jsonb_array_length(j->'by_month') > 0 and jsonb_array_length(j->'by_road') = 2 and jsonb_array_length(j->'hotspots') >= 2,'d', jsonb_array_length(j->'by_species') || ' species, ' || jsonb_array_length(j->'hotspots') || ' hotspot cells');
+      r := r || jsonb_build_object('a','14 road-kill report','t','observers get a report of their own records only, without exact points','ok', j->>'scope' = 'own' and jsonb_typeof(j->'points') is distinct from 'array','d', 'scope ' || (j->>'scope'));
+      begin perform * from public.admin_users(); r := r || jsonb_build_object('a','15 users','t','observers cannot list users','ok', false,'d', 'listed');
+      exception when others then r := r || jsonb_build_object('a','15 users','t','observers cannot list users','ok', true,'d', sqlerrm); end;
+      begin perform public.admin_overview(); r := r || jsonb_build_object('a','15 users','t','observers cannot read the dashboard overview','ok', false,'d', 'returned');
+      exception when others then r := r || jsonb_build_object('a','15 users','t','observers cannot read the dashboard overview','ok', true,'d', sqlerrm); end;
+      perform public.touch_last_seen();
+      reset role;
+      select last_seen_at is not null into b from public.profiles where id = F;
+      r := r || jsonb_build_object('a','15 users','t','"last active" is stamped for the signed-in user','ok', coalesce(b, false),'d', '');
+
+      -- reviewer
+      perform set_config('request.jwt.claims', json_build_object('sub', RV, 'role', 'authenticated')::text, true);
+      perform set_config('request.jwt.claim.sub', RV::text, true);
+      set local role authenticated;
+      select public.roadkill_report(g_region, null, null) into j;
+      r := r || jsonb_build_object('a','14 road-kill report','t','reviewers see everyone''s road-kills with exact points','ok', j->>'scope' = 'all' and jsonb_array_length(j->'points') >= 4 and (j->'totals'->>'km')::numeric >= 22.5,'d', jsonb_array_length(j->'points') || ' points');
+      begin perform * from public.admin_users(); r := r || jsonb_build_object('a','15 users','t','reviewers cannot list users (Admin only)','ok', false,'d', 'listed');
+      exception when others then r := r || jsonb_build_object('a','15 users','t','reviewers cannot list users (Admin only)','ok', true,'d', sqlerrm); end;
+      begin perform public.admin_set_user_role(F, 'reviewer'); r := r || jsonb_build_object('a','15 users','t','reviewers cannot assign roles through the user functions','ok', false,'d', 'assigned');
+      exception when others then r := r || jsonb_build_object('a','15 users','t','reviewers cannot assign roles through the user functions','ok', true,'d', sqlerrm); end;
+      select (public.admin_overview()->>'awaiting_review')::int into n;
+      r := r || jsonb_build_object('a','15 users','t','reviewers see the overview (counts only)','ok', n >= 1,'d', n || ' awaiting review');
+      reset role;
+
+      -- admin
+      perform set_config('request.jwt.claims', json_build_object('sub', AD, 'role', 'authenticated')::text, true);
+      perform set_config('request.jwt.claim.sub', AD::text, true);
+      set local role authenticated;
+      select count(*) into n from public.admin_users() u where u.id in (F, RV, AD, BL);
+      r := r || jsonb_build_object('a','15 users','t','Admin lists every account','ok', n = 4,'d', n || ' of 4 test users');
+      select u.checklists = 2 and u.roadkills = 4 and u.full_name = 'Test Field Renamed' and u.last_active_at is not null into b from public.admin_users() u where u.id = F;
+      r := r || jsonb_build_object('a','15 users','t','per-user counts: checklists, road-kills, last active','ok', coalesce(b, false),'d', '');
+      select count(*) filter (where u.id = RV), count(*) filter (where u.id = F) into n, n2 from public.admin_users(p_role => 'reviewer') u;
+      r := r || jsonb_build_object('a','15 users','t','filter by role','ok', n = 1 and n2 = 0,'d', '');
+      select count(*) filter (where u.id = F) into n from public.admin_users(p_active_days => 1) u;
+      select count(*) filter (where u.id = F) into n2 from public.admin_users(p_active_days => -1) u;
+      r := r || jsonb_build_object('a','15 users','t','filter by recent activity (active / inactive)','ok', n = 1 and n2 = 0,'d', '');
+      begin perform public.admin_set_user_status(F, 'blocked', ''); r := r || jsonb_build_object('a','15 users','t','a suspension needs a reason','ok', false,'d', 'suspended without a reason');
+      exception when others then r := r || jsonb_build_object('a','15 users','t','a suspension needs a reason','ok', true,'d', sqlerrm); end;
+      perform public.admin_set_user_status(F, 'blocked', 'Repeated fake records');
+      select u.status = 'blocked' and u.suspended_reason = 'Repeated fake records' into b from public.admin_users() u where u.id = F;
+      r := r || jsonb_build_object('a','15 users','t','Admin suspends an account with a reason','ok', coalesce(b, false),'d', '');
+      begin perform public.admin_set_user_status(AD, 'blocked', 'test'); r := r || jsonb_build_object('a','15 users','t','the owner cannot be suspended through the user functions','ok', false,'d', 'suspended');
+      exception when others then r := r || jsonb_build_object('a','15 users','t','the owner cannot be suspended through the user functions','ok', true,'d', sqlerrm); end;
+      begin perform public.admin_set_user_role(RV, 'admin'); r := r || jsonb_build_object('a','15 users','t','the Admin role can never be assigned','ok', false,'d', 'assigned');
+      exception when others then r := r || jsonb_build_object('a','15 users','t','the Admin role can never be assigned','ok', true,'d', sqlerrm); end;
+      perform public.admin_set_user_note(F, 'Met at the Port Blair workshop');
+      select public.admin_user_detail(F) into j;
+      r := r || jsonb_build_object('a','15 users','t','user detail: recent records and the history of actions','ok', jsonb_array_length(j->'observations') >= 3 and jsonb_array_length(j->'checklists') = 2 and jsonb_array_length(j->'history') >= 2 and j->'profile'->>'admin_note' = 'Met at the Port Blair workshop','d', jsonb_array_length(j->'history') || ' history entries');
+      reset role;
+      perform set_config('request.jwt.claims', json_build_object('sub', F, 'role', 'authenticated')::text, true);
+      perform set_config('request.jwt.claim.sub', F::text, true);
+      set local role authenticated;
+      begin
+        insert into public.trips (id, user_id, started_at) values (gen_random_uuid(), F, now());
+        r := r || jsonb_build_object('a','15 users','t','a suspended account cannot submit','ok', false,'d', 'insert succeeded');
+      exception when others then r := r || jsonb_build_object('a','15 users','t','a suspended account cannot submit','ok', true,'d', sqlerrm); end;
+      select count(*) into n from public.user_moderation;
+      r := r || jsonb_build_object('a','15 users','t','users never see Admin notes or moderation rows','ok', n = 0,'d', n || ' visible');
+      reset role;
+      perform set_config('request.jwt.claims', json_build_object('sub', AD, 'role', 'authenticated')::text, true);
+      perform set_config('request.jwt.claim.sub', AD::text, true);
+      set local role authenticated;
+      perform public.admin_set_user_status(F, 'approved', '');
+      perform public.admin_set_user_role(F, 'reviewer');
+      select u.status = 'approved' and u.suspended_reason = '' and u.role = 'reviewer' into b from public.admin_users() u where u.id = F;
+      r := r || jsonb_build_object('a','15 users','t','reinstate clears the suspension; Reviewer can be assigned','ok', coalesce(b, false),'d', '');
+      perform public.admin_set_user_role(F, 'user');
+      select count(*) into n from public.audit_log where tbl = 'user_moderation' and row_key = F::text;
+      r := r || jsonb_build_object('a','15 users','t','suspensions, reinstatements and notes are audited','ok', n >= 3,'d', n || ' entries');
+      select (public.admin_overview()->>'users')::int into n;
+      r := r || jsonb_build_object('a','15 users','t','overview counts users','ok', n >= 4,'d', n || ' users');
+      reset role;
+    exception when others then reset role; r := r || jsonb_build_object('a','15 users','t','user management','ok', false,'d', sqlerrm); end;
+
+    -- ── privacy and integrity hardening (v11) ────────────────────────────────
+    begin
+      reset role;
+      perform set_config('request.jwt.claims', '', true); perform set_config('request.jwt.claim.sub', '', true);
+      insert into public.sightings (id, user_id, species_id, count, lat, lng, region_code, privacy, observed_at, date_precision) values
+        ('00000000-0000-4000-8000-0000000f0001', RV, other_sp, 1, 11.65, 92.75, g_region, 'restricted', now() - interval '1 hour', 'day'),
+        ('00000000-0000-4000-8000-0000000f0002', F, any_sp, 1, 11.4321, 92.9876, g_region, 'public', '2018-01-01', 'none');
+      perform set_config('request.jwt.claims', json_build_object('sub', F, 'role', 'authenticated')::text, true);
+      perform set_config('request.jwt.claim.sub', F::text, true);
+      set local role authenticated;
+      begin
+        insert into public.photos (id, sighting_id, user_id, url) values (gen_random_uuid(), '00000000-0000-4000-8000-0000000d0001', F, 'https://example.invalid/x.jpg');
+        r := r || jsonb_build_object('a','16 hardening','t','photos cannot be attached to someone else''s observation','ok', false,'d', 'attached');
+      exception when others then r := r || jsonb_build_object('a','16 hardening','t','photos cannot be attached to someone else''s observation','ok', true,'d', sqlerrm); end;
+      begin
+        insert into public.photos (id, sighting_id, user_id, url) values (gen_random_uuid(), S1, F, 'javascript:alert(1)');
+        r := r || jsonb_build_object('a','16 hardening','t','photo URLs must be https','ok', false,'d', 'accepted');
+      exception when others then r := r || jsonb_build_object('a','16 hardening','t','photo URLs must be https','ok', true,'d', sqlerrm); end;
+      begin
+        update public.sightings set photos = '["data:image/png;base64,AAAA"]' where id = S1;
+        r := r || jsonb_build_object('a','16 hardening','t','observation photo lists accept https URLs only','ok', false,'d', 'accepted');
+      exception when others then r := r || jsonb_build_object('a','16 hardening','t','observation photo lists accept https URLs only','ok', true,'d', sqlerrm); end;
+      perform public.follow_user('hwtest_rev');
+      select species into n from public.my_following() where username = 'hwtest_rev';
+      r := r || jsonb_build_object('a','16 hardening','t','following list counts only public records','ok', n = 1,'d', n || ' species');
+      perform public.unfollow_user('hwtest_rev');
+      reset role;
+      perform set_config('request.jwt.claims', claims_anon, true); perform set_config('request.jwt.claim.sub', '', true);
+      set local role anon;
+      select count(*) into n from public.public_points() p where p.kind = 'sighting' and p.lat in (11.43, 11.4) and p.lng in (92.99, 93.0);
+      r := r || jsonb_build_object('a','16 hardening','t','undated / year-only records stay off the public map points','ok', n = 0,'d', n || ' points');
+      reset role;
+      perform set_config('request.jwt.claims', json_build_object('sub', RV, 'role', 'authenticated')::text, true);
+      perform set_config('request.jwt.claim.sub', RV::text, true);
+      set local role authenticated;
+      begin
+        update public.sightings set lat = 11.0, privacy = 'public' where id = S1;
+        r := r || jsonb_build_object('a','16 hardening','t','reviewers cannot change location or privacy of others'' records','ok', false,'d', 'changed');
+      exception when others then r := r || jsonb_build_object('a','16 hardening','t','reviewers cannot change location or privacy of others'' records','ok', true,'d', sqlerrm); end;
+      begin
+        update public.trips set distance_km = 99 where id = T1;
+        r := r || jsonb_build_object('a','16 hardening','t','reviewers cannot edit others'' checklists','ok', false,'d', 'changed');
+      exception when others then r := r || jsonb_build_object('a','16 hardening','t','reviewers cannot edit others'' checklists','ok', true,'d', sqlerrm); end;
+      perform public.review_observation(S1, 'verify', null, 'Confirmed again');
+      select review_status into v from public.sightings where id = S1;
+      r := r || jsonb_build_object('a','16 hardening','t','reviewers can still review others'' records','ok', v = 'verified','d', v);
+      reset role;
+    exception when others then reset role; r := r || jsonb_build_object('a','16 hardening','t','hardening','ok', false,'d', sqlerrm); end;
 
     raise exception 'HW_SELFTEST_DONE';
   exception when others then

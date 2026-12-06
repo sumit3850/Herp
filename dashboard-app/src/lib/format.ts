@@ -23,3 +23,5 @@ export const PROTOCOLS: Record<string, string> = {
   area: "Area search",
 };
 export const CHECKLIST_STATUSES = ["native", "endemic", "introduced", "vagrant", "uncertain"] as const;
+/** Only http(s) links from user data reach an href/src (no javascript:, data: …). */
+export const safeUrl = (u?: string | null) => (typeof u === "string" && /^https?:\/\//i.test(u.trim()) ? u.trim() : undefined);

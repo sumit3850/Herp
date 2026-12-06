@@ -459,6 +459,10 @@
       need();
       return ok(await sb.rpc('public_observations', { p_species: f.species || null, p_family: f.family || null, p_from: f.from || null, p_to: f.to || null, p_region: f.region || null, p_status: f.status || null, p_limit: f.limit || 3000 }));
     },
+    /** road-kill report for a pack (database v11): reviewers/Admin get everyone's data, others their own */
+    async roadkillReport(pack = null, from = null, to = null) { need(); return ok(await sb.rpc('roadkill_report', { p_pack: pack || null, p_from: from || null, p_to: to || null })); },
+    /** "last active" for the Users page; best effort, at most one write per 10 minutes (database v11) */
+    async touchLastSeen() { if (!sb) return; try { await sb.rpc('touch_last_seen'); } catch { /* offline or older database */ } },
 
     // ── reviewer & admin (dashboard) ──
     admin: {
@@ -496,6 +500,20 @@
         const owner = ok(await sb.from('platform_owner').select('user_id')).map((r) => r.user_id)[0];
         return users.map((u) => ({ ...u, is_owner: u.id === owner, packs: ents.filter((e) => e.user_id === u.id) }));
       },
+      // ── Users page (database v11; Admin only, enforced by the database) ──
+      async userList(f = {}) {
+        need();
+        return ok(await sb.rpc('admin_users', { p_search: f.search || null, p_role: f.role || null, p_status: f.status || null, p_region: f.region || null,
+          p_joined_from: f.joinedFrom || null, p_joined_to: f.joinedTo || null, p_active_days: f.activeDays || null, p_limit: f.limit || 5000, p_offset: f.offset || 0 }));
+      },
+      async userDetail(id) { need(); return ok(await sb.rpc('admin_user_detail', { p_user: id })); },
+      /** status: approved | pending | blocked (a suspension needs a reason) */
+      async setUserStatus(id, status, reason = '') { need(); ok(await sb.rpc('admin_set_user_status', { p_user: id, p_status: status, p_reason: reason })); },
+      /** role: user | reviewer (Admin belongs to the platform owner only) */
+      async setUserRole(id, role) { need(); ok(await sb.rpc('admin_set_user_role', { p_user: id, p_role: role })); },
+      async setUserNote(id, note) { need(); ok(await sb.rpc('admin_set_user_note', { p_user: id, p_note: note })); },
+      /** dashboard overview numbers (reviewers and Admin) */
+      async overview() { need(); return ok(await sb.rpc('admin_overview')); },
       async setUser(id, patch) { need(); ok(await sb.from('profiles').update(pick(patch, ['role', 'status', 'full_name', 'phone', 'home_region'])).eq('id', id)); },
       async grant(user_id, pack, region, days) { need(); ok(await sb.rpc('grant_pack', { p_user: user_id, p_pack: pack, p_region: region, p_days: days || null })); },
       async revoke(entId) { need(); ok(await sb.from('entitlements').update({ valid_until: new Date().toISOString() }).eq('id', entId)); },

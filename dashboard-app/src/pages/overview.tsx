@@ -1,6 +1,6 @@
 import * as React from "react";
 import { Area, AreaChart, CartesianGrid, XAxis, YAxis } from "recharts";
-import { ClipboardList, Hourglass, Leaf, Route, Users, Binoculars } from "lucide-react";
+import { ClipboardList, Hourglass, Leaf, Route, Trophy, UserPlus, Users } from "lucide-react";
 
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
@@ -13,6 +13,7 @@ import { StatCard } from "@/components/common";
 import { useData } from "@/lib/store";
 import { initials, num, PROTOCOLS, timeAgo } from "@/lib/format";
 import type { NavId } from "@/components/ui/app-1-utils/app-1-data";
+import type { AdminOverview } from "@/lib/hw";
 
 const chartConfig = {
   checklists: { label: "Checklists submitted", color: "var(--chart-3)" },
@@ -20,8 +21,10 @@ const chartConfig = {
 } satisfies ChartConfig;
 
 export function OverviewPage({ go }: { go: (id: NavId, q?: Record<string, string>) => void }) {
-  const { trips, sightings, surveys, records, regions, loading, regionName, hw } = useData();
+  const { trips, sightings, surveys, records, regions, loading, regionName, hw, isAdmin } = useData();
   const [checklists, setChecklists] = React.useState<Record<string, string[]>>({});
+  const [ov, setOv] = React.useState<AdminOverview | null>(null);
+  React.useEffect(() => { hw.api.admin.overview().then(setOv).catch(() => setOv(null)); }, [hw]);
 
   // core checklist sizes for the coverage card (states with activity)
   const activeRegions = React.useMemo(() => {
@@ -35,13 +38,26 @@ export function OverviewPage({ go }: { go: (id: NavId, q?: Record<string, string
     return () => { off = true; };
   }, [activeRegions, hw]);
 
-  const now = Date.now(), d30 = now - 30 * 864e5;
-  const pending = sightings.filter((s) => s.review_status === "pending").length;
-  const individuals = sightings.filter((s) => s.review_status !== "rejected").reduce((a, s) => a + s.count, 0);
-  const observers = new Set([...trips.map((t) => t.user_id), ...surveys.map((s) => s.user_id)]).size;
+  const now = Date.now();
+  const m0 = new Date(new Date().getFullYear(), new Date().getMonth(), 1).getTime();
+  const m1 = new Date(new Date().getFullYear(), new Date().getMonth() - 1, 1).getTime();
+  // the database overview (v11) when available; otherwise what this dashboard has loaded
+  const pending = ov?.awaiting_review ?? sightings.filter((s) => s.review_status === "pending").length;
+  const tripsMonth = ov?.checklists_month ?? trips.filter((t) => +new Date(t.started_at) >= m0).length;
+  const tripsPrev = ov?.checklists_prev_month ?? trips.filter((t) => +new Date(t.started_at) >= m1 && +new Date(t.started_at) < m0).length;
   const km = surveys.reduce((a, s) => a + (+s.distance_km || 0), 0);
   const kills = records.reduce((a, r) => a + r.count, 0);
-  const newTrips = trips.filter((t) => +new Date(t.started_at) > d30).length;
+  const killsMonth = ov?.roadkills_month ?? records.filter((r) => +new Date(r.observed_at) >= m0).reduce((a, r) => a + r.count, 0);
+  const speciesN = new Set(sightings.filter((s) => s.review_status !== "rejected").map((s) => s.species_id).filter(Boolean)).size;
+  const top = React.useMemo(() => {
+    if (ov) return ov.top_recorders_30d;
+    const by: Record<string, { username: string; records: number; sp: Set<string>; checklists: number }> = {};
+    sightings.filter((s) => +new Date(s.observed_at) > Date.now() - 30 * 864e5 && s.review_status !== "rejected").forEach((s) => {
+      const r = (by[s.user_id] ||= { username: s.username || "?", records: 0, sp: new Set(), checklists: 0 });
+      r.records++; if (s.species_id) r.sp.add(s.species_id);
+    });
+    return Object.values(by).map((r) => ({ username: r.username, records: r.records, species: r.sp.size, checklists: 0 })).sort((a, b) => b.species - a.species || b.records - a.records).slice(0, 5);
+  }, [ov, sightings]);
 
   // 12-week series
   const series = React.useMemo(() => {
@@ -54,24 +70,25 @@ export function OverviewPage({ go }: { go: (id: NavId, q?: Record<string, string
     return weeks.map(({ label, checklists, individuals }) => ({ week: label, checklists, individuals }));
   }, [trips, sightings, now]);
 
+  const tripIds = React.useMemo(() => new Set(trips.map((t) => t.id)), [trips]);   // road-survey checklists are also listed as surveys
   const activity = React.useMemo(() => [
     ...trips.map((t) => ({ id: "t" + t.id, who: t.full_name || t.username || "Observer", at: t.started_at, go: "submissions" as NavId,
       text: `submitted a ${PROTOCOLS[t.protocol]?.toLowerCase() || t.protocol} checklist · ${t.sightings.length} species · ${regionName(t.region_code)}` })),
-    ...surveys.map((s) => ({ id: "s" + s.id, who: s.username || "Observer", at: s.started_at, go: "roadkill" as NavId,
+    ...surveys.filter((s) => !tripIds.has(s.id)).map((s) => ({ id: "s" + s.id, who: s.username || "Observer", at: s.started_at, go: "roadkill" as NavId,
       text: `logged a road-kill survey on ${s.road_name || "a road"} · ${s.distance_km} km · ${records.filter((r) => r.survey_id === s.id).length} records` })),
-  ].sort((a, b) => b.at.localeCompare(a.at)).slice(0, 7), [trips, surveys, records, regionName]);
+  ].sort((a, b) => b.at.localeCompare(a.at)).slice(0, 6), [trips, surveys, records, regionName, tripIds]);
 
   if (loading) return <OverviewSkeleton />;
 
   return (
     <div className="flex flex-col gap-6">
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-6">
-        <StatCard label="Checklists" value={num(trips.length)} hint={`+${newTrips} in the last 30 days`} icon={ClipboardList} />
-        <StatCard label="Individuals recorded" value={num(individuals)} hint={`${num(sightings.length)} sighting records`} icon={Binoculars} />
-        <StatCard label="Species recorded" value={num(new Set(sightings.map((s) => s.species_id).filter(Boolean)).size)} hint={`across ${new Set(trips.map((t) => t.region_code)).size} regions`} icon={Leaf} />
-        <StatCard label="Observers" value={num(observers)} hint="submitted at least once" icon={Users} />
-        <StatCard label="Awaiting review" value={num(pending)} hint={pending ? "open Submissions to review" : "all caught up"} icon={Hourglass} tone={pending ? "warn" : undefined} />
-        <StatCard label="Road-kills / 100 km" value={km ? ((kills / km) * 100).toFixed(1) : "—"} hint={`${num(kills)} carcasses · ${km.toFixed(1)} km`} icon={Route} />
+        <StatCard label="Users" value={ov ? num(ov.users) : "—"} hint={ov ? `${num(ov.active_users_30d)} active in the last 30 days` : "needs the latest database"} icon={Users} />
+        <StatCard label="New sign-ups" value={ov ? num(ov.new_users_30d) : "—"} hint={ov ? `last 30 days · ${num(ov.new_users_7d)} this week${isAdmin && ov.pending_accounts + ov.open_requests ? ` · ${num(ov.pending_accounts + ov.open_requests)} to approve` : ""}` : ""} icon={UserPlus} tone={isAdmin && ov && ov.pending_accounts + ov.open_requests ? "warn" : undefined} />
+        <StatCard label="Awaiting review" value={num(pending)} hint={pending ? "open Observations to review" : "all caught up"} icon={Hourglass} tone={pending ? "warn" : undefined} />
+        <StatCard label="Checklists this month" value={num(tripsMonth)} hint={`${num(tripsPrev)} last month`} icon={ClipboardList} />
+        <StatCard label="Road-kills this month" value={num(killsMonth)} hint={km ? `${((kills / km) * 100).toFixed(1)} per 100 km overall` : `${num(ov?.roadkills_total ?? kills)} in all`} icon={Route} />
+        <StatCard label="Species recorded" value={num(speciesN)} hint={`${num(sightings.length)} observations`} icon={Leaf} />
       </div>
 
       <Card>
@@ -103,7 +120,29 @@ export function OverviewPage({ go }: { go: (id: NavId, q?: Record<string, string
         </CardContent>
       </Card>
 
-      <div className="grid gap-6 lg:grid-cols-2">
+      <div className="grid gap-6 lg:grid-cols-2 xl:grid-cols-3">
+        <Card>
+          <CardHeader className="flex flex-row items-start justify-between gap-2">
+            <div>
+              <CardTitle>Top recorders</CardTitle>
+              <CardDescription>Most species in the last 30 days</CardDescription>
+            </div>
+            {isAdmin && <Button variant="outline" size="sm" onClick={() => go("users")}>Users</Button>}
+          </CardHeader>
+          <CardContent>
+            {!top.length ? <p className="text-sm text-muted-foreground">No records in the last 30 days.</p> : (
+              <ol className="flex flex-col gap-3">
+                {top.map((r, i) => (
+                  <li key={r.username} className="flex items-center gap-3">
+                    <span className="grid size-7 shrink-0 place-items-center rounded-full bg-muted text-xs font-semibold tabular-nums text-muted-foreground">{i === 0 ? <Trophy className="size-3.5 text-primary" /> : i + 1}</span>
+                    <span className="min-w-0 flex-1 truncate text-sm font-medium">@{r.username}</span>
+                    <span className="whitespace-nowrap text-xs text-muted-foreground"><b className="font-semibold tabular-nums text-foreground">{num(r.species)}</b> species · {num(r.records)} records</span>
+                  </li>
+                ))}
+              </ol>
+            )}
+          </CardContent>
+        </Card>
         <Card>
           <CardHeader className="flex flex-row items-start justify-between gap-2">
             <div>
@@ -173,7 +212,7 @@ function OverviewSkeleton() {
     <div className="flex flex-col gap-6">
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-6">{Array.from({ length: 6 }, (_, i) => <Skeleton key={i} className="h-[118px]" />)}</div>
       <Skeleton className="h-80" />
-      <div className="grid gap-6 lg:grid-cols-2"><Skeleton className="h-72" /><Skeleton className="h-72" /></div>
+      <div className="grid gap-6 lg:grid-cols-2 xl:grid-cols-3"><Skeleton className="h-72" /><Skeleton className="h-72" /><Skeleton className="h-72" /></div>
     </div>
   );
 }

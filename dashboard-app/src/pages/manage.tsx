@@ -1,18 +1,20 @@
 import * as React from "react";
-import { BarChart3, Crown, Download, ExternalLink, Gift, Pencil, Plus, Route, Trash2, X } from "lucide-react";
+import { BarChart3, Download, ExternalLink, Pencil, Plus, Route, Trash2, X } from "lucide-react";
 
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { NativeSelect } from "@/components/ui/native-select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { EmptyState, MapView, PackDot, PackLabel, PageHeader, RegionSelect, SearchInput, SpeciesName, StatCard, type MapPoint } from "@/components/common";
+import { EmptyState, MapView, PackDot, PackLabel, PageHeader, SearchInput, SpeciesName, StatCard, type MapPoint } from "@/components/common";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useAction, useData } from "@/lib/store";
+import { RoadkillReportView } from "@/pages/roadkill-report";
 import { fmtDate, fmtDateTime, num } from "@/lib/format";
-import type { Entitlement, Price, Profile, Survey } from "@/lib/hw";
+import type { Price, Survey } from "@/lib/hw";
 
 /* ═════════════ Road-kill ═════════════ */
 export function RoadkillPage() {
@@ -31,9 +33,18 @@ export function RoadkillPage() {
 
   return (
     <div className="flex flex-col gap-5">
-      <PageHeader title="Road-kill surveys" description="GPS-tracked road transects and the carcasses logged on them."
-        actions={<><Button variant="outline" onClick={() => hw.util.download("roadkill-records.csv", hw.util.toCSV(records.map(({ photos, ...r }) => ({ ...r, common_name: r.species_id ? spById[r.species_id]?.common : r.species_text, scientific_name: r.species_id ? spById[r.species_id]?.sci : "", group: packOf(r.pack).name, photos: (photos || []).join(" ") }))))}><Download /> Records CSV</Button>
-          <Button variant="outline" onClick={geojson}><Download /> GeoJSON</Button></>} />
+      <PageHeader title="Road-kill" description="Road surveys and the animals found killed on them: effort, kill rates and hotspots per pack, and every survey with its route." />
+      <Tabs defaultValue="report">
+        <TabsList>
+          <TabsTrigger value="report">Report</TabsTrigger>
+          <TabsTrigger value="surveys">Surveys <Badge variant="secondary" className="ml-1 px-1.5">{surveys.length}</Badge></TabsTrigger>
+        </TabsList>
+        <TabsContent value="report"><RoadkillReportView /></TabsContent>
+        <TabsContent value="surveys" className="flex flex-col gap-5">
+      <div className="flex flex-wrap justify-end gap-2">
+        <Button variant="outline" onClick={() => hw.util.download("roadkill-records.csv", hw.util.toCSV(records.map(({ photos, ...r }) => ({ ...r, common_name: r.species_id ? spById[r.species_id]?.common : r.species_text, scientific_name: r.species_id ? spById[r.species_id]?.sci : "", group: packOf(r.pack).name, photos: (photos || []).join(" ") }))))}><Download /> Records CSV</Button>
+        <Button variant="outline" onClick={geojson}><Download /> GeoJSON</Button>
+      </div>
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <StatCard label="Surveys" value={num(surveys.length)} icon={Route} />
         <StatCard label="Road surveyed" value={`${km.toFixed(1)} km`} icon={Route} />
@@ -93,99 +104,9 @@ export function RoadkillPage() {
           </Table>
         </Card>
       )}
+        </TabsContent>
+      </Tabs>
     </div>
-  );
-}
-
-/* ═════════════ Users ═════════════ */
-type UserRow = Profile & { packs: Entitlement[] };
-export function UsersPage() {
-  const { hw, packs, regionName, trips } = useData();
-  const act = useAction();
-  const [users, setUsers] = React.useState<UserRow[] | null>(null);
-  const [q, setQ] = React.useState("");
-  const [grantTo, setGrantTo] = React.useState<UserRow | null>(null);
-  const load = React.useCallback(async () => setUsers(await hw.api.admin.users()), [hw]);
-  React.useEffect(() => { load().catch(() => setUsers([])); }, [load]);
-  const list = (users || []).filter((u) => !q || `${u.full_name} ${u.username} ${u.email} ${u.phone}`.toLowerCase().includes(q.toLowerCase()));
-  const pending = (users || []).filter((u) => u.status === "pending").length;
-  const [requests, setRequests] = React.useState<Awaited<ReturnType<typeof hw.api.admin.accessRequests>>>([]);
-  const loadReq = React.useCallback(() => hw.api.admin.accessRequests().then(setRequests).catch(() => setRequests([])), [hw]);
-  React.useEffect(() => { loadReq(); }, [loadReq]);
-  const open = requests.filter((r) => r.status === "pending");
-
-  return (
-    <div className="flex flex-col gap-5">
-      <PageHeader title="Users" description={`${users?.length ?? "…"} accounts${pending ? ` · ${pending} awaiting approval` : ""}. Assign or revoke the Reviewer role, suspend accounts and grant packs. The Admin role belongs only to the platform owner and can’t be given to anyone.`}
-        actions={<Button variant="outline" onClick={() => hw.util.download("users.csv", hw.util.toCSV(list.map(({ packs, ...u }) => ({ ...u, packs: packs.map((e) => `${e.pack}@${e.region}`).join(" ") }))))}><Download /> CSV</Button>} />
-      {open.length > 0 && (
-        <Card className="border-primary/40">
-          <CardHeader className="pb-2"><CardTitle className="text-base">Access requests ({open.length})</CardTitle><CardDescription>People asking for reviewer or admin access to this dashboard.</CardDescription></CardHeader>
-          <CardContent className="flex flex-col divide-y p-0">
-            {open.map((r) => (
-              <div key={r.id} className="flex flex-wrap items-center gap-3 px-6 py-3">
-                <div className="min-w-0 flex-1"><p className="font-medium">{r.full_name || r.username} <span className="text-xs text-muted-foreground">@{r.username}</span></p>
-                  <p className="text-sm text-muted-foreground">wants <Badge variant="secondary">{r.requested_role}</Badge> · {fmtDate(r.created_at)}{r.note ? ` · “${r.note}”` : ""}</p></div>
-                <Button size="sm" onClick={() => act(async () => { await hw.api.admin.decideAccess(r.id, true); await Promise.all([loadReq(), load()]); }, `Approved: ${r.username} is now ${r.requested_role}`)}>Approve</Button>
-                <Button size="sm" variant="outline" onClick={() => act(async () => { await hw.api.admin.decideAccess(r.id, false); await loadReq(); }, "Declined")}>Decline</Button>
-              </div>
-            ))}
-          </CardContent>
-        </Card>
-      )}
-      <Card>
-        <CardHeader className="p-4"><SearchInput value={q} onChange={setQ} placeholder="Name, username, email, phone…" /></CardHeader>
-        <Table>
-          <TableHeader><TableRow><TableHead>User</TableHead><TableHead>Home</TableHead><TableHead className="text-right">Checklists</TableHead><TableHead>Role</TableHead><TableHead>Status</TableHead><TableHead>Active packs</TableHead><TableHead /></TableRow></TableHeader>
-          <TableBody>
-            {list.map((u) => (
-              <TableRow key={u.id}>
-                <TableCell><span className="font-medium">{u.full_name || u.username}</span><span className="block text-xs text-muted-foreground">@{u.username} · {u.email}</span></TableCell>
-                <TableCell className="whitespace-nowrap text-sm">{regionName(u.home_region)}</TableCell>
-                <TableCell className="text-right font-mono">{trips.filter((t) => t.user_id === u.id).length}</TableCell>
-                <TableCell>{u.is_owner || u.role === "admin" ? <Badge className="gap-1"><Crown className="size-3" /> Admin (owner)</Badge>
-                  : <NativeSelect value={u.role} className="w-32" aria-label="Role" onChange={(e) => act(async () => { await hw.api.admin.setUser(u.id, { role: e.target.value as Profile["role"] }); await load(); }, "Role updated")}>{[["user", "Observer"], ["reviewer", "Reviewer"]].map(([r, l]) => <option key={r} value={r}>{l}</option>)}</NativeSelect>}</TableCell>
-                <TableCell>{u.is_owner || u.role === "admin" ? <span className="text-xs text-muted-foreground">always active</span> : <NativeSelect value={u.status} className="w-32" aria-label="Status" onChange={(e) => act(async () => { await hw.api.admin.setUser(u.id, { status: e.target.value as Profile["status"] }); await load(); }, "Status updated")}>{[["approved", "Active"], ["pending", "Pending"], ["blocked", "Suspended"]].map(([r, l]) => <option key={r} value={r}>{l}</option>)}</NativeSelect>}</TableCell>
-                <TableCell>
-                  <div className="flex max-w-xs flex-wrap gap-1">
-                    {u.packs.map((e) => (
-                      <Badge key={e.id} variant="secondary" className="gap-1 font-normal">
-                        <PackDot color={packs.find((p) => p.id === e.pack)?.color} /> {e.region}
-                        <button aria-label="Revoke" className="hover:text-destructive" onClick={() => { if (confirm("Revoke this pack now?")) act(async () => { await hw.api.admin.revoke(e.id); await load(); }, "Revoked"); }}><X className="size-3" /></button>
-                      </Badge>
-                    ))}
-                    {!u.packs.length && <span className="text-xs text-muted-foreground">—</span>}
-                  </div>
-                </TableCell>
-                <TableCell className="text-right"><Button size="sm" variant="outline" onClick={() => setGrantTo(u)}><Gift /> Grant</Button></TableCell>
-              </TableRow>
-            ))}
-          </TableBody>
-        </Table>
-      </Card>
-      {grantTo && <GrantDialog user={grantTo} onClose={() => setGrantTo(null)} onDone={load} />}
-    </div>
-  );
-}
-
-function GrantDialog({ user, onClose, onDone }: { user: UserRow; onClose: () => void; onDone: () => Promise<void> }) {
-  const { packs, hw } = useData();
-  const act = useAction();
-  const [pack, setPack] = React.useState(packs[0]?.id || "snakes");
-  const [region, setRegion] = React.useState("IN");
-  const [days, setDays] = React.useState("365");
-  return (
-    <Dialog open onOpenChange={(o) => !o && onClose()}>
-      <DialogContent className="max-w-md">
-        <DialogHeader><DialogTitle>Grant a pack to {user.full_name || user.username}</DialogTitle><DialogDescription>No payment is taken. Leave days empty for lifetime access.</DialogDescription></DialogHeader>
-        <div className="grid gap-3">
-          <div className="grid gap-1.5"><Label htmlFor="g-pack">Pack</Label><NativeSelect id="g-pack" value={pack} onChange={(e) => setPack(e.target.value)}>{packs.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</NativeSelect></div>
-          <div className="grid gap-1.5"><Label htmlFor="g-reg">Region</Label><RegionSelect id="g-reg" value={region} onChange={setRegion} /></div>
-          <div className="grid gap-1.5"><Label htmlFor="g-days">Days</Label><Input id="g-days" type="number" min={1} value={days} onChange={(e) => setDays(e.target.value)} /></div>
-        </div>
-        <DialogFooter><Button variant="outline" onClick={onClose}>Cancel</Button><Button onClick={() => act(async () => { await hw.api.admin.grant(user.id, pack, region, days ? +days : null); await onDone(); onClose(); }, "Pack granted")}><Gift /> Grant</Button></DialogFooter>
-      </DialogContent>
-    </Dialog>
   );
 }
 
@@ -318,13 +239,14 @@ export function ReportsPage() {
 }
 
 /* ═════════════ Audit log ═════════════ */
-const ACTION_LABEL: Record<string, string> = { INSERT: "added", UPSERT: "set", UPDATE: "changed", DELETE: "removed" };
-const TABLE_LABEL: Record<string, string> = { checklist: "Checklist", species: "Species", pack_prices: "Price", entitlements: "Pack access", profiles: "User" };
+const ACTION_LABEL: Record<string, string> = { INSERT: "added", UPSERT: "set", UPDATE: "changed", DELETE: "removed", SUSPEND: "", REINSTATE: "", NOTE: "" };
+const TABLE_LABEL: Record<string, string> = { checklist: "Checklist", species: "Species", pack_prices: "Price", entitlements: "Pack access", profiles: "User", user_moderation: "User" };
 function auditSummary(e: import("@/lib/hw").AuditEntry, spName: (id: string) => string, regionName: (c: string) => string) {
   const n = e.new_row || {}, o = e.old_row || {};
   if (e.tbl === "checklist") { const [reg, sp] = e.row_key.split(":"); const st = (n as Record<string, string>).status; return `${spName(sp)} · ${regionName(reg)}${st ? ` → ${st}` : ""}${(o as Record<string, string>).status && st && (o as Record<string, string>).status !== st ? ` (was ${(o as Record<string, string>).status})` : ""}`; }
   if (e.tbl === "species") return spName(e.row_key) || String((n as Record<string, string>).common_name || (o as Record<string, string>).common_name || e.row_key);
   if (e.tbl === "profiles") return `@${(n as Record<string, string>).username || ""}: role ${(o as Record<string, string>).role} → ${(n as Record<string, string>).role}, status ${(o as Record<string, string>).status} → ${(n as Record<string, string>).status}`;
+  if (e.tbl === "user_moderation") return `@${(n as Record<string, string>).username || ""}: ${e.action === "SUSPEND" ? `suspended (${(n as Record<string, string>).reason || ""})` : e.action === "REINSTATE" ? "reinstated" : "admin note updated"}`;
   if (e.tbl === "entitlements") return `${(n as Record<string, string>).pack_id || (o as Record<string, string>).pack_id} @ ${(n as Record<string, string>).region_code || (o as Record<string, string>).region_code} (${(n as Record<string, string>).source || ""})`;
   if (e.tbl === "pack_prices") return `${(n as Record<string, string>).pack_id || (o as Record<string, string>).pack_id} @ ${(n as Record<string, string>).region_code || (o as Record<string, string>).region_code}: ₹${Number((n as Record<string, number>).paise || 0) / 100}`;
   return e.row_key;

@@ -54,7 +54,43 @@ export interface FeedbackEntry { id: string; created_at: string; user_id: string
 export interface AccessRequest { id: string; user_id: string; requested_role: "reviewer" | "admin"; note: string; status: "pending" | "approved" | "declined"; created_at: string; decided_at?: string | null }
 export interface ChecklistEntry { species_id: string; status: ChecklistStatus; tag?: string; sort?: number | null }
 
+/* ── database v11: Users page, overview, road-kill report ── */
+export interface AdminUser {
+  id: string; username: string; full_name: string; email: string; phone: string; home_region: string | null; role: Profile["role"]; status: Profile["status"]; is_owner: boolean;
+  created_at: string | null; last_sign_in_at: string | null; last_active_at: string | null;
+  checklists: number; observations: number; roadkills: number; rescues: number; pending_reviews: number; reviews_done: number;
+  packs: Entitlement[]; suspended_reason: string; suspended_at: string | null; admin_note: string; access_request: string;
+}
+export interface UserDetail {
+  profile: AdminUser; following: number; followers: number;
+  checklists: { id: string; started_at: string; ended_at: string | null; survey_type: string; status: string; title: string; location_name: string; distance_km: number | null; duration_min: number | null; place: string; records: number; roadkills: number }[];
+  observations: { id: string; trip_id: string | null; observed_at: string; date_precision: string; species_id: string | null; species_text: string; common_name: string | null; scientific_name: string | null; count: number; review_status: ReviewStatus; mortality: string; privacy: string; place: string }[];
+  roadkill_logger: { id: string; survey_id: string | null; observed_at: string; species_id: string | null; species_text: string; common_name: string | null; scientific_name: string | null; count: number; condition: string; place: string }[];
+  packs: { id: string; pack: string; region: string; valid_from: string; valid_until: string | null; source: string; granted_by: string; active: boolean }[];
+  requests: { id: string; role: string; note: string; status: string; created_at: string; decided_at: string | null }[];
+  history: { id: number; at: string; actor_name: string; tbl: string; action: string; old_row: Record<string, unknown> | null; new_row: Record<string, unknown> | null }[];
+}
+export interface AdminOverview {
+  users: number; new_users_7d: number; new_users_30d: number; new_users_prev_30d: number; active_users_30d: number; pending_accounts: number; suspended: number; reviewers: number;
+  open_requests: number; awaiting_review: number; checklists_month: number; checklists_prev_month: number; observations_month: number; roadkills_month: number; roadkills_total: number;
+  top_recorders_30d: { username: string; records: number; species: number; checklists: number }[];
+}
+export interface RoadkillReport {
+  pack: string | null; from: string | null; to: string | null; scope: "all" | "own"; generated_at: string;
+  totals: { surveys: number; logger_surveys: number; checklist_surveys: number; km: number; kills: number; kills_on_surveys: number; incidental_kills: number; records: number; species: number; observers: number; per_100km: number | null };
+  by_group: { grp: string; kills: number; kills_on_surveys: number; records: number; species: number; per_100km: number | null }[];
+  by_species: { species_id: string | null; name: string; sci: string | null; grp: string; kills: number; kills_on_surveys: number; records: number; per_100km: number | null }[];
+  by_month: { month: string; surveys: number; km: number; kills: number; kills_on_surveys: number; per_100km: number | null }[];
+  by_road: { road: string; surveys: number; km: number; kills: number; per_100km: number | null }[];
+  hotspots: { lat: number; lng: number; kills: number; records: number; species: number; first_at: string; last_at: string; top: string[] | null }[];
+  points: { id: string; lat: number; lng: number; species_id: string | null; name: string; group: string; count: number; observed_at: string; on_survey: boolean; source: string }[] | null;
+}
+export interface PackInfo { code: string; name: string; kind: string; parent: string | null; species: number; updated_at: string | null; note: string }
+
 export interface HWApi {
+  listPacks(): Promise<PackInfo[]>;
+  roadkillReport(pack?: string | null, from?: string | null, to?: string | null): Promise<RoadkillReport>;
+  touchLastSeen(): Promise<void>;
   session(): Promise<Profile | null>;
   signIn(email: string, password: string): Promise<Profile>;
   signUp(f: { email: string; password: string; username: string; full_name: string; phone?: string; home_region: string; requested_role?: string }): Promise<Profile | null>;
@@ -91,6 +127,12 @@ export interface HWApi {
     deletePrice(id: string): Promise<void>;
     users(): Promise<(Profile & { packs: Entitlement[] })[]>;
     setUser(id: string, patch: Partial<Profile>): Promise<void>;
+    userList(f?: { search?: string; role?: string; status?: string; region?: string; joinedFrom?: string; joinedTo?: string; activeDays?: number; limit?: number; offset?: number }): Promise<AdminUser[]>;
+    userDetail(id: string): Promise<UserDetail>;
+    setUserStatus(id: string, status: Profile["status"], reason?: string): Promise<void>;
+    setUserRole(id: string, role: "user" | "reviewer"): Promise<void>;
+    setUserNote(id: string, note: string): Promise<void>;
+    overview(): Promise<AdminOverview>;
     grant(userId: string, pack: string, region: string, days: number | null): Promise<void>;
     revoke(entId: string): Promise<void>;
     trips(): Promise<Trip[]>;

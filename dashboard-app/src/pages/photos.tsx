@@ -54,7 +54,7 @@ export function PhotosPage({ initialRegion }: { initialRegion?: string }) {
   const defKey = `hw_photo_defaults_${me.id}`;
   const [defs, setDefs] = React.useState<Defaults>(() => {
     try { const d = JSON.parse(localStorage.getItem(defKey) || "null"); if (d && typeof d.credit === "string") return { credit: d.credit, license: d.license || "CC BY 4.0", packOnly: !!d.packOnly }; } catch { /* ignore */ }
-    return { credit: me.full_name || me.username, license: "CC BY 4.0", packOnly: false };
+    return { credit: me.username || "", license: "CC BY 4.0", packOnly: false };
   });
   const saveDefs = (d: Defaults) => { setDefs(d); try { localStorage.setItem(defKey, JSON.stringify(d)); } catch { /* ignore */ } };
 
@@ -139,7 +139,7 @@ export function PhotosPage({ initialRegion }: { initialRegion?: string }) {
         <CardContent className="grid gap-3 p-4 sm:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)_minmax(0,1fr)] sm:items-end">
           <div className="grid gap-1.5"><Label htmlFor="ph-pack">Pack</Label><RegionSelect id="ph-pack" value={region} onChange={setRegion} /></div>
           <div className="grid gap-1.5"><Label htmlFor="ph-credit">Credit on your uploads</Label>
-            <Input id="ph-credit" value={defs.credit} maxLength={120} onChange={(e) => saveDefs({ ...defs, credit: e.target.value })} placeholder="Your name as photographer" /></div>
+            <Input id="ph-credit" value={defs.credit} maxLength={120} onChange={(e) => saveDefs({ ...defs, credit: e.target.value })} placeholder="Shown publicly under your photos" /></div>
           <div className="grid gap-1.5"><Label htmlFor="ph-lic">Licence</Label>
             <NativeSelect id="ph-lic" value={defs.license} onChange={(e) => saveDefs({ ...defs, license: e.target.value })}>{PHOTO_LICENCES.map((l) => <option key={l}>{l}</option>)}</NativeSelect></div>
           <p className="text-xs text-muted-foreground sm:col-span-3">

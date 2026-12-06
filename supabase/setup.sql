@@ -1488,6 +1488,545 @@ language sql security definer stable set search_path = public as $$
 $$;
 grant execute on function public.public_observations(text, text, date, date, text, text, int) to anon, authenticated;
 
+-- ═════════════════════════════════════════════════════════════════════════
+-- v11: user management and road-kill reports (dashboard)
+--   • last_seen_at on profiles (stamped by touch_last_seen(), at most once per 10 minutes)
+--   • user_moderation: Admin-only notes and suspension reasons (never visible to the user)
+--   • admin_users / admin_user_detail: the Users page (Admin only, SECURITY DEFINER)
+--   • admin_set_user_status / admin_set_user_role / admin_set_user_note: account actions,
+--     each written to the audit log
+--   • admin_overview: the essentials at a glance (Admin and reviewers; aggregates and usernames only)
+--   • roadkill_report(pack, from, to): survey effort (km), kills, kills per 100 km by group,
+--     species, month and road, and ~1 km hotspots. Reviewers and the Admin get everyone's
+--     data (and the exact carcass points); any other signed-in user gets the same report
+--     built from their own records only, without the point list.
+--
+--   Survey effort ("km surveyed") in the road-kill report is the sum of:
+--     1. every road-kill logger survey (roadkill_surveys) in the pack and date range, and
+--     2. every SUBMITTED checklist (trips with status 'completed') in the pack and date range
+--        that is a road survey (survey_type 'road') OR holds at least one road-killed animal
+--        (sightings.mortality = 'roadkill').
+--   A survey's km = its distance_km; when that is empty, the length of its GPS track
+--   (track_points, else the stored track). Only kills on those surveys enter the rate
+--   (kills per 100 km). Road-kills recorded outside any counted survey (single observations,
+--   unsubmitted checklists) are "incidental": in the totals, never in a rate.
+--   Rejected and duplicate observations are left out. Kills = individuals (sum of counts).
+--   A pack covers its region and every region below it (districts, islands).
+-- ═════════════════════════════════════════════════════════════════════════
+alter table public.profiles add column if not exists last_seen_at timestamptz;
+
+create table if not exists public.user_moderation (
+  user_id          uuid primary key references auth.users(id) on delete cascade,
+  admin_note       text not null default '' check (length(admin_note) <= 4000),
+  suspended_reason text not null default '' check (length(suspended_reason) <= 1000),
+  suspended_at     timestamptz,
+  suspended_by     uuid references auth.users(id) on delete set null,
+  updated_at       timestamptz not null default now(),
+  updated_by       uuid references auth.users(id) on delete set null
+);
+alter table public.user_moderation enable row level security;
+drop policy if exists "moderation: admin read" on public.user_moderation;
+create policy "moderation: admin read" on public.user_moderation for select using (public.is_admin());
+-- no write policies: rows are written only by the admin_set_user_* functions below
+revoke insert, update, delete on public.user_moderation from anon, authenticated;
+
+-- "last active": the apps call this when they open (at most one write per 10 minutes)
+create or replace function public.touch_last_seen() returns void
+language sql security definer set search_path = public as $$
+  update public.profiles set last_seen_at = now()
+  where id = auth.uid() and (last_seen_at is null or last_seen_at < now() - interval '10 minutes');
+$$;
+revoke all on function public.touch_last_seen() from public, anon;
+grant execute on function public.touch_last_seen() to authenticated;
+
+-- SQL Editor / server (no signed-in user and not a web request from anon / authenticated): trusted
+create or replace function public.hw_trusted() returns boolean
+language sql stable as $$
+  select auth.uid() is null
+     and coalesce(nullif(current_setting('request.jwt.claims', true), '')::jsonb ->> 'role', '') not in ('anon', 'authenticated');
+$$;
+
+-- a region and every region below it (pack → districts → islands)
+create or replace function public.region_tree(p_code text) returns setof text
+language sql stable set search_path = public as $$
+  with recursive t(code) as (
+    select p_code
+    union
+    select r.code from public.regions r join t on r.parent = t.code)
+  select code from t;
+$$;
+
+-- distances ---------------------------------------------------------------------------------
+create or replace function public.hw_km(lat1 double precision, lng1 double precision, lat2 double precision, lng2 double precision)
+returns double precision language sql immutable as $$
+  select 2 * 6371 * asin(least(1, sqrt(power(sin(radians(lat2 - lat1) / 2), 2)
+                                     + cos(radians(lat1)) * cos(radians(lat2)) * power(sin(radians(lng2 - lng1) / 2), 2))));
+$$;
+-- length of a stored track [[lat,lng],…]
+create or replace function public.track_km(p_track jsonb) returns numeric
+language sql immutable as $$
+  select coalesce(round(sum(public.hw_km(a_lat, a_lng, b_lat, b_lng))::numeric, 2), 0)
+  from (select (x.p->>0)::float8 b_lat, (x.p->>1)::float8 b_lng,
+               lag((x.p->>0)::float8) over (order by x.i) a_lat, lag((x.p->>1)::float8) over (order by x.i) a_lng
+        from jsonb_array_elements(case when jsonb_typeof(p_track) = 'array' then p_track else '[]'::jsonb end) with ordinality x(p, i)
+        where jsonb_typeof(x.p) = 'array') s
+  where a_lat is not null and b_lat is not null;
+$$;
+-- length of a checklist's GPS track points (runs with the caller's rights, so RLS applies)
+create or replace function public.trip_track_km(p_trip uuid) returns numeric
+language sql stable set search_path = public as $$
+  select coalesce(round(sum(public.hw_km(a_lat, a_lng, lat, lng))::numeric, 2), 0)
+  from (select lat, lng, lag(lat) over w a_lat, lag(lng) over w a_lng
+        from public.track_points where session_id = p_trip window w as (order by t)) s
+  where a_lat is not null;
+$$;
+
+-- report group of a species (taxon_group), falling back to the old pack id when unidentified
+create or replace function public.hw_group_label(p_group text, p_pack text) returns text
+language sql immutable as $$
+  select case
+    when p_group = 'snake' then 'Snakes'
+    when p_group in ('frog', 'toad', 'caecilian') then 'Amphibians'
+    when p_group = 'gecko' then 'Geckos'
+    when p_group = 'skink' then 'Skinks'
+    when p_group in ('lizard', 'agama', 'monitor', 'chameleon') then 'Lizards'
+    when p_group = 'crocodilian' then 'Crocodiles'
+    when p_group in ('turtle', 'tortoise') then 'Turtles'
+    when p_pack = 'snakes' then 'Snakes'
+    when p_pack = 'frogs' then 'Amphibians'
+    when p_pack = 'lizards' then 'Lizards'
+    when p_pack = 'turtles' then 'Turtles'
+    else 'Unidentified' end;
+$$;
+
+-- ─── Users page ──────────────────────────────────────────────────────────────────────────
+-- p_active_days > 0: active in the last N days; < 0: NOT active in the last N days
+create or replace function public.admin_users(p_search text default null, p_role text default null, p_status text default null, p_region text default null,
+                                              p_joined_from date default null, p_joined_to date default null, p_active_days int default null,
+                                              p_limit int default 1000, p_offset int default 0, p_user uuid default null)
+returns table(id uuid, username text, full_name text, email text, phone text, home_region text, role text, status text, is_owner boolean,
+              created_at timestamptz, last_sign_in_at timestamptz, last_active_at timestamptz,
+              checklists bigint, observations bigint, roadkills bigint, rescues bigint, pending_reviews bigint, reviews_done bigint,
+              packs jsonb, suspended_reason text, suspended_at timestamptz, admin_note text, access_request text, total bigint)
+language plpgsql security definer stable set search_path = public as $$
+#variable_conflict use_column
+begin
+  if not (public.is_admin() or public.hw_trusted()) then raise exception 'admins only' using errcode = '42501'; end if;
+  return query
+  with
+  c_trips as (select t.user_id, count(*) n, max(greatest(t.started_at, t.created_at, t.updated_at)) last from public.trips t group by 1),
+  c_obs as (select x.user_id, count(*) filter (where x.mortality is distinct from 'roadkill') obs, count(*) filter (where x.mortality = 'roadkill') rk,
+                   count(*) filter (where x.review_status = 'pending') pend, max(greatest(x.created_at, x.updated_at)) last
+            from public.sightings x group by 1),
+  c_rk as (select r.user_id, count(*) n, max(greatest(r.created_at, r.updated_at)) last from public.roadkill_records r group by 1),
+  c_rs as (select s.user_id, max(greatest(s.created_at, s.updated_at)) last from public.roadkill_surveys s group by 1),
+  c_resc as (select r.user_id, count(*) n, max(r.updated_at) last from public.rescues r group by 1),
+  c_rev as (select v.reviewer_id user_id, count(*) n, max(v.created_at) last from public.observation_reviews v where v.reviewer_id is not null group by 1),
+  ents as (select e.user_id, jsonb_agg(jsonb_build_object('id', e.id, 'pack', e.pack_id, 'region', e.region_code, 'valid_until', e.valid_until, 'source', e.source) order by e.created_at) packs
+           from public.entitlements e where e.valid_from <= now() and (e.valid_until is null or e.valid_until > now()) group by 1),
+  req as (select distinct on (a.user_id) a.user_id, a.status, a.requested_role from public.access_requests a order by a.user_id, a.created_at desc),
+  rows_ as (
+    select p.id, p.username, p.full_name, p.email, p.phone, p.home_region, p.role, p.status,
+           exists (select 1 from public.platform_owner o where o.user_id = p.id) is_owner,
+           p.created_at, u.last_sign_in_at,
+           greatest(p.last_seen_at, u.last_sign_in_at, ct.last, co.last, ck.last, cs.last, cr.last, cv.last) last_active_at,
+           coalesce(ct.n, 0) checklists, coalesce(co.obs, 0) observations, coalesce(co.rk, 0) + coalesce(ck.n, 0) roadkills,
+           coalesce(cr.n, 0) rescues, coalesce(co.pend, 0) pending_reviews, coalesce(cv.n, 0) reviews_done,
+           coalesce(en.packs, '[]'::jsonb) packs,
+           coalesce(m.suspended_reason, '') suspended_reason, m.suspended_at, coalesce(m.admin_note, '') admin_note,
+           case when rq.status = 'pending' then rq.requested_role else '' end access_request
+    from public.profiles p
+    left join auth.users u on u.id = p.id
+    left join c_trips ct on ct.user_id = p.id
+    left join c_obs co on co.user_id = p.id
+    left join c_rk ck on ck.user_id = p.id
+    left join c_rs cs on cs.user_id = p.id
+    left join c_resc cr on cr.user_id = p.id
+    left join c_rev cv on cv.user_id = p.id
+    left join ents en on en.user_id = p.id
+    left join req rq on rq.user_id = p.id
+    left join public.user_moderation m on m.user_id = p.id
+    where (p_user is null or p.id = p_user))
+  select r.*, count(*) over () total
+  from rows_ r
+  where (coalesce(trim(p_search), '') = '' or concat_ws(' ', r.username, r.full_name, r.email, r.phone) ilike '%' || trim(p_search) || '%')
+    and (coalesce(p_role, '') = '' or r.role = p_role)
+    and (coalesce(p_status, '') = '' or r.status = p_status)
+    and (coalesce(p_region, '') = '' or r.home_region in (select public.region_tree(p_region)))
+    and (p_joined_from is null or r.created_at >= p_joined_from)
+    and (p_joined_to is null or r.created_at < p_joined_to + 1)
+    and (coalesce(p_active_days, 0) = 0
+         or (p_active_days > 0 and r.last_active_at >= now() - make_interval(days => p_active_days))
+         or (p_active_days < 0 and (r.last_active_at is null or r.last_active_at < now() - make_interval(days => -p_active_days))))
+  order by r.created_at desc nulls last, r.username
+  limit least(greatest(coalesce(p_limit, 1000), 1), 5000) offset greatest(coalesce(p_offset, 0), 0);
+end $$;
+
+-- one user: profile, counts, recent records and the history of actions on the account
+create or replace function public.admin_user_detail(p_user uuid) returns jsonb
+language plpgsql security definer stable set search_path = public as $$
+declare prof jsonb;
+begin
+  if not (public.is_admin() or public.hw_trusted()) then raise exception 'admins only' using errcode = '42501'; end if;
+  select to_jsonb(u) - 'total' into prof from public.admin_users(p_user => p_user) u;
+  if prof is null then raise exception 'user not found' using errcode = 'P0002'; end if;
+  return jsonb_build_object(
+    'profile', prof,
+    'following', (select count(*) from public.follows where follower = p_user),
+    'followers', (select count(*) from public.follows where followee = p_user),
+    'checklists', coalesce((select jsonb_agg(q order by q.started_at desc) from (
+        select t.id, t.started_at, t.ended_at, t.survey_type, t.status, t.title, t.location_name, t.distance_km, t.duration_min,
+               coalesce((select r.name from public.regions r where r.code = coalesce(t.island_code, t.district_code, t.state_code, t.region_code)), '') place,
+               (select count(*) from public.sightings x where x.trip_id = t.id) records,
+               (select count(*) from public.sightings x where x.trip_id = t.id and x.mortality = 'roadkill') roadkills
+        from public.trips t where t.user_id = p_user order by t.started_at desc limit 15) q), '[]'::jsonb),
+    'observations', coalesce((select jsonb_agg(q order by q.observed_at desc) from (
+        select x.id, x.trip_id, x.observed_at, x.date_precision, x.species_id, x.species_text, sp.common_name, sp.scientific_name, x.count,
+               x.review_status, x.mortality, x.privacy,
+               coalesce((select r.name from public.regions r where r.code = coalesce(x.island_code, x.district_code, x.state_code, x.region_code)), '') place
+        from public.sightings x left join public.species sp on sp.id = x.species_id
+        where x.user_id = p_user order by x.observed_at desc, x.created_at desc limit 25) q), '[]'::jsonb),
+    'roadkill_logger', coalesce((select jsonb_agg(q order by q.observed_at desc) from (
+        select r.id, r.survey_id, r.observed_at, r.species_id, r.species_text, sp.common_name, sp.scientific_name, r.count, r.condition,
+               coalesce((select g.name from public.regions g where g.code = r.region_code), '') place
+        from public.roadkill_records r left join public.species sp on sp.id = r.species_id
+        where r.user_id = p_user order by r.observed_at desc limit 15) q), '[]'::jsonb),
+    'packs', coalesce((select jsonb_agg(jsonb_build_object('id', e.id, 'pack', e.pack_id, 'region', e.region_code, 'valid_from', e.valid_from, 'valid_until', e.valid_until,
+               'source', e.source, 'granted_by', e.granted_by, 'active', e.valid_from <= now() and (e.valid_until is null or e.valid_until > now())) order by e.created_at desc)
+        from public.entitlements e where e.user_id = p_user), '[]'::jsonb),
+    'requests', coalesce((select jsonb_agg(jsonb_build_object('id', a.id, 'role', a.requested_role, 'note', a.note, 'status', a.status, 'created_at', a.created_at, 'decided_at', a.decided_at) order by a.created_at desc)
+        from public.access_requests a where a.user_id = p_user), '[]'::jsonb),
+    'history', coalesce((select jsonb_agg(q order by q.at desc) from (
+        select l.id, l.at, l.actor_name, l.tbl, l.action, l.old_row, l.new_row
+        from public.audit_log l
+        where (l.tbl in ('profiles', 'user_moderation') and l.row_key = p_user::text)
+           or (l.tbl = 'entitlements' and p_user::text in (l.new_row->>'user_id', l.old_row->>'user_id'))
+        order by l.at desc limit 30) q), '[]'::jsonb));
+end $$;
+
+-- approve / suspend / reinstate (a suspension needs a reason; the owner can never be suspended)
+create or replace function public.admin_set_user_status(p_user uuid, p_status text, p_reason text default '') returns void
+language plpgsql security definer set search_path = public as $$
+declare reason text := left(trim(coalesce(p_reason, '')), 1000); old_status text;
+begin
+  if not public.is_admin() then raise exception 'admins only' using errcode = '42501'; end if;
+  if p_status not in ('approved', 'pending', 'blocked') then raise exception 'unknown status %', p_status using errcode = '22023'; end if;
+  if exists (select 1 from public.platform_owner where user_id = p_user) and p_status <> 'approved' then
+    raise exception 'The platform owner account cannot be suspended.' using errcode = '42501';
+  end if;
+  if p_status = 'blocked' and reason = '' then raise exception 'Give a reason for the suspension (it is kept with the account).' using errcode = '22023'; end if;
+  select status into old_status from public.profiles where id = p_user for update;
+  if not found then raise exception 'user not found' using errcode = 'P0002'; end if;
+  update public.profiles set status = p_status where id = p_user;
+  insert into public.user_moderation (user_id, suspended_reason, suspended_at, suspended_by, updated_at, updated_by)
+  values (p_user, case when p_status = 'blocked' then reason else '' end, case when p_status = 'blocked' then now() end,
+          case when p_status = 'blocked' then auth.uid() end, now(), auth.uid())
+  on conflict (user_id) do update set suspended_reason = excluded.suspended_reason, suspended_at = excluded.suspended_at,
+                                      suspended_by = excluded.suspended_by, updated_at = now(), updated_by = auth.uid();
+  if p_status = 'blocked' or old_status = 'blocked' then
+    insert into public.audit_log (actor, actor_name, tbl, action, row_key, old_row, new_row)
+    values (auth.uid(), coalesce((select username from public.profiles where id = auth.uid()), ''), 'user_moderation',
+            case when p_status = 'blocked' then 'SUSPEND' else 'REINSTATE' end, p_user::text,
+            jsonb_build_object('status', old_status),
+            jsonb_build_object('status', p_status, 'reason', reason, 'username', (select username from public.profiles where id = p_user)));
+  end if;
+end $$;
+
+-- assign or revoke the Reviewer role (Admin can never be given: it belongs to the platform owner)
+create or replace function public.admin_set_user_role(p_user uuid, p_role text) returns void
+language plpgsql security definer set search_path = public as $$
+begin
+  if not public.is_admin() then raise exception 'admins only' using errcode = '42501'; end if;
+  if p_role not in ('user', 'reviewer') then
+    raise exception 'Only Observer or Reviewer can be assigned. The Admin role belongs to the platform owner.' using errcode = '42501';
+  end if;
+  if exists (select 1 from public.platform_owner where user_id = p_user) then
+    raise exception 'The platform owner is always the Admin.' using errcode = '42501';
+  end if;
+  update public.profiles set role = p_role where id = p_user;
+  if not found then raise exception 'user not found' using errcode = 'P0002'; end if;
+  if p_role = 'reviewer' then
+    update public.access_requests set status = 'approved', decided_by = auth.uid(), decided_at = now() where user_id = p_user and status = 'pending';
+  end if;
+end $$;
+
+-- private Admin note on an account (never shown to the user)
+create or replace function public.admin_set_user_note(p_user uuid, p_note text) returns void
+language plpgsql security definer set search_path = public as $$
+declare note text := left(coalesce(p_note, ''), 4000);
+begin
+  if not public.is_admin() then raise exception 'admins only' using errcode = '42501'; end if;
+  if not exists (select 1 from public.profiles where id = p_user) then raise exception 'user not found' using errcode = 'P0002'; end if;
+  insert into public.user_moderation (user_id, admin_note, updated_at, updated_by) values (p_user, note, now(), auth.uid())
+  on conflict (user_id) do update set admin_note = excluded.admin_note, updated_at = now(), updated_by = auth.uid();
+  insert into public.audit_log (actor, actor_name, tbl, action, row_key, old_row, new_row)
+  values (auth.uid(), coalesce((select username from public.profiles where id = auth.uid()), ''), 'user_moderation', 'NOTE', p_user::text, null,
+          jsonb_build_object('admin_note', note, 'username', (select username from public.profiles where id = p_user)));
+end $$;
+
+-- ─── Overview: the essentials at a glance (aggregates and usernames only) ──────────────────
+create or replace function public.admin_overview() returns jsonb
+language plpgsql security definer stable set search_path = public as $$
+declare m0 timestamptz := date_trunc('month', now()); m1 timestamptz := date_trunc('month', now()) - interval '1 month';
+begin
+  if not (public.is_reviewer() or public.hw_trusted()) then raise exception 'reviewers and the Admin only' using errcode = '42501'; end if;
+  return jsonb_build_object(
+    'users', (select count(*) from public.profiles),
+    'new_users_7d', (select count(*) from public.profiles where created_at > now() - interval '7 days'),
+    'new_users_30d', (select count(*) from public.profiles where created_at > now() - interval '30 days'),
+    'new_users_prev_30d', (select count(*) from public.profiles where created_at > now() - interval '60 days' and created_at <= now() - interval '30 days'),
+    'active_users_30d', (select count(*) from (
+        select user_id from public.trips where greatest(created_at, updated_at) > now() - interval '30 days'
+        union select user_id from public.sightings where greatest(created_at, updated_at) > now() - interval '30 days'
+        union select user_id from public.roadkill_records where created_at > now() - interval '30 days'
+        union select id from public.profiles where last_seen_at > now() - interval '30 days') a),
+    'pending_accounts', (select count(*) from public.profiles where status = 'pending'),
+    'suspended', (select count(*) from public.profiles where status = 'blocked'),
+    'reviewers', (select count(*) from public.profiles where role = 'reviewer'),
+    'open_requests', (select count(*) from public.access_requests where status = 'pending'),
+    'awaiting_review', (select count(*) from public.sightings where review_status = 'pending'),
+    'checklists_month', (select count(*) from public.trips where started_at >= m0 and coalesce(status, 'completed') = 'completed'),
+    'checklists_prev_month', (select count(*) from public.trips where started_at >= m1 and started_at < m0 and coalesce(status, 'completed') = 'completed'),
+    'observations_month', (select count(*) from public.sightings where observed_at >= m0 and review_status <> 'rejected'),
+    'roadkills_month', (select coalesce(sum(count), 0) from public.sightings where mortality = 'roadkill' and observed_at >= m0 and review_status <> 'rejected')
+                     + (select coalesce(sum(count), 0) from public.roadkill_records where observed_at >= m0),
+    'roadkills_total', (select coalesce(sum(count), 0) from public.sightings where mortality = 'roadkill' and review_status <> 'rejected')
+                     + (select coalesce(sum(count), 0) from public.roadkill_records),
+    'top_recorders_30d', coalesce((select jsonb_agg(q) from (
+        select p.username, count(*) records, count(distinct x.species_id) species, count(distinct x.trip_id) checklists
+        from public.sightings x join public.profiles p on p.id = x.user_id
+        where x.observed_at > now() - interval '30 days' and x.review_status <> 'rejected' and x.duplicate_of is null
+        group by p.id, p.username order by 3 desc, 2 desc, p.username limit 5) q), '[]'::jsonb));
+end $$;
+
+-- ─── Road-kill report ────────────────────────────────────────────────────────────────────
+create or replace function public.roadkill_report(p_pack text default null, p_from date default null, p_to date default null)
+returns jsonb language plpgsql security definer stable set search_path = public as $$
+declare
+  me uuid := auth.uid();
+  everyone boolean := public.is_reviewer() or public.hw_trusted();
+  regs text[];
+  out jsonb;
+begin
+  if not everyone and me is null then raise exception 'sign in first' using errcode = '42501'; end if;
+  if coalesce(p_pack, '') <> '' then regs := array(select public.region_tree(p_pack)); end if;
+
+  with
+  -- 1. effort: road-kill logger surveys …
+  s_logger as (
+    select s.id, 'logger'::text source, s.user_id, s.started_at,
+           coalesce(nullif(s.distance_km, 0), public.track_km(s.track), 0)::numeric km,
+           coalesce(nullif(trim(s.road_name), ''), 'Unnamed road') road
+    from public.roadkill_surveys s
+    where (everyone or s.user_id = me)
+      and (regs is null or s.region_code = any(regs))
+      and (p_from is null or s.started_at >= p_from) and (p_to is null or s.started_at < p_to + 1)),
+  -- … and submitted checklists that are road surveys or hold road-killed animals
+  s_trip as (
+    select t.id, 'checklist'::text source, t.user_id, t.started_at,
+           coalesce(nullif(t.distance_km, 0), nullif(public.trip_track_km(t.id), 0), public.track_km(t.track), 0)::numeric km,
+           coalesce(nullif(trim(t.title), ''), nullif(trim(t.location_name), ''), 'Unnamed road') road
+    from public.trips t
+    where (everyone or t.user_id = me)
+      and coalesce(t.status, 'completed') = 'completed'
+      and (regs is null or t.region_code = any(regs) or t.state_code = any(regs) or t.district_code = any(regs) or t.island_code = any(regs))
+      and (p_from is null or t.started_at >= p_from) and (p_to is null or t.started_at < p_to + 1)
+      and (t.survey_type = 'road' or exists (select 1 from public.sightings x where x.trip_id = t.id and x.mortality = 'roadkill'
+                                                and x.review_status <> 'rejected' and x.duplicate_of is null))),
+  surveys as (select * from s_logger union all select * from s_trip),
+  -- 2. kills: everything on a counted survey, plus incidental road-kills in the pack and date range
+  k_raw as (
+    select r.id, r.survey_id, r.user_id, r.species_id, r.species_text, r.pack, r.count, r.lat, r.lng, r.observed_at,
+           coalesce(r.survey_id in (select id from s_logger), false) on_survey, 'logger'::text source
+    from public.roadkill_records r
+    where (everyone or r.user_id = me)
+      and (coalesce(r.survey_id in (select id from s_logger), false)
+           or ((regs is null or r.region_code = any(regs))
+               and (p_from is null or r.observed_at >= p_from) and (p_to is null or r.observed_at < p_to + 1)))
+    union all
+    select x.id, x.trip_id, x.user_id, x.species_id, x.species_text, null, x.count, x.lat, x.lng, x.observed_at,
+           coalesce(x.trip_id in (select id from s_trip), false), 'checklist'
+    from public.sightings x
+    where x.mortality = 'roadkill' and x.review_status <> 'rejected' and x.duplicate_of is null
+      and (everyone or x.user_id = me)
+      and (coalesce(x.trip_id in (select id from s_trip), false)
+           or ((regs is null or x.region_code = any(regs) or x.state_code = any(regs) or x.district_code = any(regs) or x.island_code = any(regs))
+               and (p_from is null or x.observed_at >= p_from) and (p_to is null or x.observed_at < p_to + 1)))),
+  kills as (
+    select k.*, public.hw_group_label(nullif(sp.taxon_group, ''), coalesce(k.pack, sp.pack_id)) grp,
+           sp.common_name, sp.scientific_name,
+           case when k.on_survey then k.count else 0 end c_on
+    from k_raw k left join public.species sp on sp.id = k.species_id),
+  tot as (select coalesce(sum(km), 0) km, count(*) n from surveys),
+  -- 3. ~1 km cells (0.01°) for hotspots
+  cells as (
+    select floor(k.lat * 100) cy, floor(k.lng * 100) cx, sum(k.count) kills, count(*) records, count(distinct k.species_id) species,
+           min(k.observed_at) first_at, max(k.observed_at) last_at
+    from kills k where k.lat is not null and k.lng is not null
+    group by 1, 2)
+  select jsonb_build_object(
+    'pack', nullif(p_pack, ''), 'from', p_from, 'to', p_to, 'scope', case when everyone then 'all' else 'own' end, 'generated_at', now(),
+    'totals', (select jsonb_build_object(
+        'surveys', tot.n,
+        'logger_surveys', (select count(*) from s_logger), 'checklist_surveys', (select count(*) from s_trip),
+        'km', round(tot.km, 2),
+        'kills', (select coalesce(sum(count), 0) from kills),
+        'kills_on_surveys', (select coalesce(sum(c_on), 0) from kills),
+        'incidental_kills', (select coalesce(sum(count) - sum(c_on), 0) from kills),
+        'records', (select count(*) from kills),
+        'species', (select count(distinct species_id) from kills),
+        'observers', (select count(*) from (select user_id from surveys union select user_id from kills) u),
+        'per_100km', case when tot.km > 0 then round((select coalesce(sum(c_on), 0) from kills) * 100 / tot.km, 2) end) from tot),
+    'by_group', coalesce((select jsonb_agg(q order by q.kills desc, q.grp) from (
+        select k.grp, sum(k.count) kills, sum(k.c_on) kills_on_surveys, count(*) records, count(distinct k.species_id) species,
+               case when (select km from tot) > 0 then round(sum(k.c_on) * 100 / (select km from tot), 2) end per_100km
+        from kills k group by k.grp) q), '[]'::jsonb),
+    'by_species', coalesce((select jsonb_agg(q order by q.kills desc, q.name) from (
+        select k.species_id, coalesce(min(k.common_name), nullif(min(k.species_text), ''), 'Unidentified ' || lower(k.grp)) name,
+               min(k.scientific_name) sci, k.grp, sum(k.count) kills, sum(k.c_on) kills_on_surveys, count(*) records,
+               case when (select km from tot) > 0 then round(sum(k.c_on) * 100 / (select km from tot), 2) end per_100km
+        from kills k group by k.species_id, k.grp, case when k.species_id is null then lower(trim(coalesce(k.species_text, ''))) end) q), '[]'::jsonb),
+    'by_month', coalesce((select jsonb_agg(q order by q.month) from (
+        select m.month, coalesce(s.n, 0) surveys, round(coalesce(s.km, 0), 2) km, coalesce(k.kills, 0) kills, coalesce(k.c_on, 0) kills_on_surveys,
+               case when coalesce(s.km, 0) > 0 then round(coalesce(k.c_on, 0) * 100 / s.km, 2) end per_100km
+        from (select to_char(started_at, 'YYYY-MM') as month from surveys union select to_char(observed_at, 'YYYY-MM') from kills) m
+        left join (select to_char(started_at, 'YYYY-MM') as month, count(*) n, sum(km) km from surveys group by 1) s on s.month = m.month
+        left join (select to_char(observed_at, 'YYYY-MM') as month, sum(count) kills, sum(c_on) c_on from kills group by 1) k on k.month = m.month) q), '[]'::jsonb),
+    'by_road', coalesce((select jsonb_agg(q order by q.kills desc, q.km desc) from (
+        select min(s.road) road, count(*) surveys, round(sum(s.km), 2) km, coalesce(sum(sk.kills), 0) kills,
+               case when sum(s.km) > 0 then round(coalesce(sum(sk.kills), 0) * 100 / sum(s.km), 2) end per_100km
+        from surveys s left join (select survey_id, sum(count) kills from kills where on_survey group by 1) sk on sk.survey_id = s.id
+        group by lower(s.road)) q), '[]'::jsonb),
+    'hotspots', coalesce((select jsonb_agg(q order by q.kills desc, q.records desc) from (
+        select round(((c.cy + 0.5) / 100)::numeric, 3) lat, round(((c.cx + 0.5) / 100)::numeric, 3) lng, c.kills, c.records, c.species, c.first_at, c.last_at,
+               (select jsonb_agg(z.nm order by z.n desc, z.nm) from (
+                  select coalesce(k.common_name, nullif(k.species_text, ''), 'Unidentified ' || lower(k.grp)) nm, sum(k.count) n
+                  from kills k where floor(k.lat * 100) = c.cy and floor(k.lng * 100) = c.cx
+                  group by 1 order by 2 desc, 1 limit 3) z) top
+        from cells c order by c.kills desc, c.records desc limit 50) q), '[]'::jsonb),
+    -- exact carcass points: reviewers and the Admin only
+    'points', case when everyone then coalesce((select jsonb_agg(jsonb_build_object('id', k.id, 'lat', k.lat, 'lng', k.lng, 'species_id', k.species_id,
+                 'name', coalesce(k.common_name, nullif(k.species_text, ''), 'Unidentified ' || lower(k.grp)), 'group', k.grp, 'count', k.count,
+                 'observed_at', k.observed_at, 'on_survey', k.on_survey, 'source', k.source) order by k.observed_at desc)
+               from kills k where k.lat is not null), '[]'::jsonb) end
+  ) into out;
+  return out;
+end $$;
+
+revoke all on function public.admin_users(text, text, text, text, date, date, int, int, int, uuid), public.admin_user_detail(uuid),
+  public.admin_set_user_status(uuid, text, text), public.admin_set_user_role(uuid, text), public.admin_set_user_note(uuid, text),
+  public.admin_overview(), public.roadkill_report(text, date, date) from public, anon;
+grant execute on function public.admin_users(text, text, text, text, date, date, int, int, int, uuid), public.admin_user_detail(uuid),
+  public.admin_set_user_status(uuid, text, text), public.admin_set_user_role(uuid, text), public.admin_set_user_note(uuid, text),
+  public.admin_overview(), public.roadkill_report(text, date, date) to authenticated;
+create index if not exists sightings_roadkill_idx on public.sightings(trip_id) where mortality = 'roadkill';
+create index if not exists rk_records_region_time_idx on public.roadkill_records(region_code, observed_at desc);
+
+-- ─── v11 (continued): privacy and integrity fixes from the code review ────────────────────
+-- "likely species nearby": public, non-sensitive records only, and never a radius below 5 km
+create or replace function public.nearby_species(p_lat double precision, p_lng double precision, p_km double precision default 10, p_days int default 3650)
+returns table(species_id text, records bigint, last_seen timestamptz)
+language sql security definer stable set search_path = public as $$
+  with a as (select least(greatest(coalesce(p_km, 10), 5), 200)::float8 km)
+  select x.species_id, count(*), max(x.observed_at)
+  from a, public.sightings x join public.species sp on sp.id = x.species_id
+  where x.review_status <> 'rejected' and x.privacy = 'public' and not coalesce(sp.sensitive, false) and x.lat is not null
+    and x.lat between p_lat - a.km / 111.0 and p_lat + a.km / 111.0
+    and x.lng between p_lng - a.km / (111.0 * greatest(cos(radians(p_lat)), 0.1)) and p_lng + a.km / (111.0 * greatest(cos(radians(p_lat)), 0.1))
+    and x.observed_at > now() - make_interval(days => least(greatest(coalesce(p_days, 3650), 1), 36500))
+  group by x.species_id
+  order by 2 desc, 3 desc
+  limit 200;
+$$;
+grant execute on function public.nearby_species(double precision, double precision, double precision, int) to anon, authenticated;
+
+-- public map points: records with only a rough year (or no date) stay off it, as in public_observations
+create or replace function public.public_points() returns table(kind text, species_id text, pack text, iucn text, lat double precision, lng double precision, month text)
+language sql security definer stable set search_path = public as $$
+  select 'sighting', x.species_id, sp.pack_id, sp.iucn,
+         round(x.lat::numeric, case when sp.sensitive then 1 else 2 end)::float8,
+         round(x.lng::numeric, case when sp.sensitive then 1 else 2 end)::float8,
+         to_char(x.observed_at,'YYYY-MM')
+  from public.sightings x left join public.species sp on sp.id = x.species_id
+  where x.review_status <> 'rejected' and x.privacy = 'public' and x.lat is not null and x.date_precision in ('day','month')
+  union all
+  select 'roadkill', x.species_id, coalesce(sp.pack_id, x.pack), sp.iucn,
+         round(x.lat::numeric, case when sp.sensitive then 1 else 2 end)::float8,
+         round(x.lng::numeric, case when sp.sensitive then 1 else 2 end)::float8,
+         to_char(x.observed_at,'YYYY-MM')
+  from public.roadkill_records x left join public.species sp on sp.id = x.species_id
+  where x.lat is not null;
+$$;
+grant execute on function public.public_points() to anon, authenticated;
+
+-- the people I follow: species counts come from their PUBLIC records only
+create or replace function public.my_following()
+returns table(username text, mutual boolean, species bigint, since timestamptz)
+language sql security definer stable set search_path = public as $$
+  select p.username,
+         exists(select 1 from public.follows b where b.follower = f.followee and b.followee = auth.uid()),
+         (select count(distinct x.species_id) from public.sightings x where x.user_id = f.followee and x.privacy = 'public' and x.review_status <> 'rejected'),
+         f.created_at
+  from public.follows f join public.profiles p on p.id = f.followee
+  where f.follower = auth.uid()
+  order by p.username;
+$$;
+
+-- photos: https URLs only, and a photo can only be attached to the uploader's own observation
+create or replace function public.hw_https_list(p jsonb) returns boolean
+language sql immutable as $$
+  select coalesce(bool_and(case jsonb_typeof(e) when 'string' then e #>> '{}' ~ '^https://'
+                                                when 'object' then coalesce(e->>'url', '') ~ '^https://' else false end), true)
+  from jsonb_array_elements(case when jsonb_typeof(p) = 'array' then p else '[]'::jsonb end) e;
+$$;
+do $$ begin
+  if not exists (select 1 from pg_constraint where conname = 'photos_url_https') then
+    alter table public.photos add constraint photos_url_https check (url ~ '^https://') not valid;
+  end if;
+  if not exists (select 1 from pg_constraint where conname = 'sightings_photos_https') then
+    alter table public.sightings add constraint sightings_photos_https check (public.hw_https_list(photos)) not valid;
+  end if;
+end $$;
+create or replace function public.guard_photo_owner() returns trigger
+language plpgsql security definer set search_path = public as $$
+declare owner uuid;
+begin
+  select user_id into owner from public.sightings where id = new.sighting_id;
+  if owner is distinct from new.user_id then
+    raise exception 'a photo can only be attached to your own observation' using errcode = '42501';
+  end if;
+  return new;
+end $$;
+drop trigger if exists guard_photo_owner on public.photos;
+create trigger guard_photo_owner before insert or update on public.photos for each row execute function public.guard_photo_owner();
+
+-- reviewers review; they do not edit other people's records. On someone else's observation a
+-- reviewer may change only the review fields (status, re-identification, note, duplicate link);
+-- other people's checklists, photos and road-kill rows are read-only to them. The Admin is exempt.
+create or replace function public.guard_staff_edit() returns trigger
+language plpgsql security definer set search_path = public as $$
+declare changed text[];
+begin
+  if auth.uid() is null or old.user_id = auth.uid() or public.is_admin() then return new; end if;
+  if tg_table_name = 'sightings' then
+    select array_agg(k) into changed
+    from jsonb_each(to_jsonb(new)) n(k, v)
+    where n.v is distinct from to_jsonb(old) -> n.k
+      and n.k not in ('review_status', 'reviewed_by', 'reviewed_at', 'review_note', 'species_id', 'duplicate_of', 'updated_at');
+    if changed is null then return new; end if;
+    raise exception 'Reviewers can change only the review of someone else''s observation (not %).', array_to_string(changed, ', ') using errcode = '42501';
+  end if;
+  raise exception 'Reviewers cannot edit someone else''s %.', replace(tg_table_name, '_', ' ') using errcode = '42501';
+end $$;
+do $$
+declare t text;
+begin
+  foreach t in array array['sightings','trips','photos','roadkill_surveys','roadkill_records'] loop
+    execute format('drop trigger if exists guard_staff_edit on public.%I', t);
+    execute format('create trigger guard_staff_edit before update on public.%I for each row execute function public.guard_staff_edit()', t);
+  end loop;
+end $$;
+
 
 -- GENERATED by scripts/build-seed.mjs from data/seed.js — re-run the script, do not hand-edit.
 begin;

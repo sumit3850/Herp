@@ -13,7 +13,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { EmptyState, MapView, OffListFlag, PageHeader, RegionSelect, ReviewBadge, SearchInput, SpeciesName } from "@/components/common";
 import { useAction, useData } from "@/lib/store";
-import { fmtDate, fmtDateTime, num, PROTOCOLS } from "@/lib/format";
+import { fmtDate, fmtDateTime, num, PROTOCOLS, safeUrl } from "@/lib/format";
 import type { ReviewAction, ReviewStatus, Sighting, Trip } from "@/lib/hw";
 
 type Filters = { q: string; region: string; status: "" | ReviewStatus | "flagged"; type: string; from: string; to: string };
@@ -235,7 +235,7 @@ function ObservationReview({ s, offList, onDone, onClose }: { s: Sighting; offLi
   const sp = s.species_id ? spById[s.species_id] : undefined;
   const origName = s.original_species_id ? spById[s.original_species_id]?.common || s.original_species_id : s.original_species_text;
   const changed = (s.original_species_id || s.original_species_text) && (s.original_species_id || null) !== (s.species_id || null);
-  const photos = [...new Set([...(s.photo_rows || []).map((p) => p.url), ...(s.photos || [])])];
+  const photos = [...new Set([...(s.photo_rows || []).map((p) => p.url), ...(s.photos || [])].map(safeUrl).filter((u): u is string => !!u))];
   const history = (s.reviews || []).slice().sort((a, b) => a.created_at.localeCompare(b.created_at));
   const run = (action: ReviewAction, species: string | null = null, note = comment, dupOf: string | null = null, msg?: string) =>
     act(async () => { await hw.api.admin.reviewObservation(s.id, action, species, note.trim(), dupOf); setComment(""); setMode(null); await onDone(); }, msg || ACTION_LABEL[action]);

@@ -10,6 +10,7 @@ import { NativeSelect } from "@/components/ui/native-select";
 import { Textarea } from "@/components/ui/textarea";
 import { useAction, useData } from "@/lib/store";
 import type { Species } from "@/lib/hw";
+import { safeUrl } from "@/lib/format";
 
 export type MediaKind = "image" | "video" | "audio" | "paper";
 export interface SpeciesMedia { id: string; species_id: string; kind: MediaKind; url: string; storage_path: string; title: string; caption: string; credit: string; license: string; citation: string; doi: string; year: number | null; sort: number; added_by: string | null; created_at: string }
@@ -92,11 +93,11 @@ export function MediaDialog({ species, onClose }: { species: Species; onClose: (
               {list.map((m) => {
                 const canDel = isAdmin || m.added_by === me.id;
                 const del = canDel && <Button size="icon" variant="ghost" className="size-8 shrink-0 hover:text-destructive" title="Remove" onClick={() => { if (confirm("Remove this item?")) act(async () => { await api.admin.deleteMedia(m.id); await load(); }, "Removed"); }}><Trash2 /></Button>;
-                if (k === "image") return <div key={m.id} className="relative"><a href={m.url} target="_blank" rel="noreferrer"><img src={m.url} alt={m.title} className="aspect-square w-full rounded-md object-cover" /></a><div className="absolute right-1 top-1 rounded-md bg-background/80">{del}</div><p className="truncate text-[11px] text-muted-foreground">{m.title || m.credit}</p></div>;
+                if (k === "image") return <div key={m.id} className="relative"><a href={safeUrl(m.url)} target="_blank" rel="noreferrer"><img src={safeUrl(m.url)} alt={m.title} className="aspect-square w-full rounded-md object-cover" /></a><div className="absolute right-1 top-1 rounded-md bg-background/80">{del}</div><p className="truncate text-[11px] text-muted-foreground">{m.title || m.credit}</p></div>;
                 return (
                   <div key={m.id} className="flex items-center gap-3 rounded-md border p-2">
                     <div className="min-w-0 flex-1">
-                      <a href={m.url} target="_blank" rel="noreferrer" className="font-medium text-primary hover:underline">{m.title || m.url}</a>{m.year && <span className="text-muted-foreground"> ({m.year})</span>}
+                      <a href={safeUrl(m.url)} target="_blank" rel="noreferrer" className="font-medium text-primary hover:underline">{m.title || m.url}</a>{m.year && <span className="text-muted-foreground"> ({m.year})</span>}
                       <p className="truncate text-xs text-muted-foreground">{[m.citation, m.doi && `doi:${m.doi}`, m.credit && `© ${m.credit}`, m.license].filter(Boolean).join(" · ")}</p>
                       {k === "audio" && <audio controls preload="none" src={m.url} className="mt-1 h-8 w-full" />}
                     </div>{del}

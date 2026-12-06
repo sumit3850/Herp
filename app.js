@@ -1142,7 +1142,7 @@ function chooseLocation() {
     <input id="lc-name" style="margin-top:8px" placeholder="Place name" value="${esc(s.location_name || '')}">
     <div class="row" style="gap:8px;margin-top:8px"><button class="btn btn-ghost grow" id="lc-gps">${I('crosshair')} Use GPS</button><button class="btn btn-primary grow" id="lc-ok">Save</button></div>`);
   let pick = s.lat != null ? [s.lat, s.lng] : null;
-  const mm = drawMap('locmap', [], pick ? [{ lat: pick[0], lng: pick[1], label: 'Session' }] : [], { region: s.state_code || undefined, minKm: 30, label: 'Tap to choose the location' });
+  const mm = drawMap('locmap', [], pick ? [{ lat: pick[0], lng: pick[1], label: 'Session' }] : [], { minKm: 30, label: 'Tap to choose the location' });
   if (mm.m) { if (pick) { mm.layer.clearLayers(); mm.m.setMarker(pick[0], pick[1]); } mm.m.pick((la, ln) => { pick = [la, ln]; }); }
   $('lc-gps').onclick = async () => { const f = await Geo.once(0); if (!f) return toast('No GPS fix'); pick = [+f.lat.toFixed(6), +f.lng.toFixed(6)]; if (mm.m) { mm.m.setMarker(pick[0], pick[1]); mm.m.setMe(f.lat, f.lng, f.acc); mm.m.setView(pick[0], pick[1], 4); } };
   $('lc-ok').onclick = async () => {
@@ -1619,7 +1619,7 @@ function renderExMap() {
   bind('ex-sp', 'species'); bind('ex-fam', 'family'); bind('ex-st', 'status'); bind('ex-from', 'from'); bind('ex-to', 'to');
   bind('ex-mine', 'mine', 'onchange', (e) => e.target.checked); bind('ex-routes', 'routes', 'onchange', (e) => e.target.checked);
   if (exMap) { try { exMap.m.remove(); } catch {} }
-  exMap = drawMap('exmap', [], [], { region: S.region || PACK(), label: 'Records on the map' });
+  exMap = drawMap('exmap', [], [], { region: mapPack(), label: 'Records on the map' });
   paintExMap();
 }
 let exReq = 0;
@@ -1664,6 +1664,10 @@ async function paintExMap() {
 
 /** vector map (assets/hwmap.js): the outline of the area, a track and points. Returns { m, line, layer, me, panned };
  *  line.setLatLngs / layer.clearLayers / me.setLatLng keep the older call sites (recording screen) working. */
+/** the pack the maps show: the one chosen in Explore (S.region), else the recording pack */
+const mapPack = () => (S.region && (S.region !== 'IN' || packList().some((p) => p.code === 'IN')) ? S.region : PACK());
+/** what the map needs to know about a pack with no outline of its own: name, kind and centre (circle fallback) */
+const mapInfo = (code) => { const r = regionOf(code), p = packList().find((x) => x.code === code); return { name: packName(code), kind: r?.kind || p?.kind || '', lat: r?.lat ?? p?.lat ?? null, lng: r?.lng ?? p?.lng ?? null }; };
 function drawMap(elId, track, pts, opts = {}) {
   const el = $(elId);
   if (!el) return {};
@@ -1672,9 +1676,14 @@ function drawMap(elId, track, pts, opts = {}) {
   const all = [...(track || []), ...(pts || []).map((p) => [p.lat, p.lng])];
   if (opts.me) all.push([opts.me.lat, opts.me.lng]);
   const first = all.find((q) => q[0] != null);
-  let code = opts.region;
-  if (!code && first) { try { code = U.locateRegions(S.regions, +first[0], +first[1]).state; } catch {} }
-  m.setRegion(code || (S.region && S.region !== 'IN' ? S.region : PACK()));
+  const code = opts.region || mapPack();
+  // the current pack's outline; a trip recorded somewhere else (another pack's area) gets the outline of where it is
+  m.setRegion(code, mapInfo(code)).then((r) => {
+    if (!r || !first || opts.region || HWMap.geo.regionTest(r, +first[0], +first[1], 30).inside) return;
+    let loc = null; try { loc = U.locateRegions(S.regions, +first[0], +first[1]); } catch {}
+    const alt = loc && ((loc.country === 'IN' && loc.state) || loc.country);
+    if (alt && alt !== code) m.setRegion(alt, mapInfo(alt));
+  });
   const out = { m, panned: false };
   out.line = { setLatLngs: (t) => m.line('track', t || [], { width: 4 }) };
   out.line.setLatLngs(track);
@@ -1818,7 +1827,7 @@ async function renderSpeciesPage() {
         <div class="season">${months.map((n, i) => `<div title="${n} record(s)"><i style="height:${n ? Math.max(8, (n / mx) * 56) : 3}px" class="${n ? 'on' : ''}"></i><small>${MONTHS[i]}</small></div>`).join('')}</div>
         <p class="tiny muted">Records by month: ${(pub || []).length + mine.length} on HerpWatch</p>` : ''}
         <h2 class="sp-h">Where it occurs</h2>
-        <div class="seg3" id="sp-rt"><button data-r="an" class="${spPage.range !== 'world' ? 'on' : ''}">${esc(PACK() === 'IN-AN' ? 'Andaman & Nicobar' : packName())}</button><button data-r="world" class="${spPage.range === 'world' ? 'on' : ''}">World</button></div>
+        <div class="seg3" id="sp-rt"><button data-r="an" class="${spPage.range !== 'world' ? 'on' : ''}">${esc(mapPack() === 'IN-AN' ? 'Andaman & Nicobar' : packName(mapPack()))}</button><button data-r="world" class="${spPage.range === 'world' ? 'on' : ''}">World</button></div>
         <div id="sp-map" class="minimap" style="height:320px"></div>
         <div class="legend" id="sp-leg"></div>
         ${f?.distribution || s.distribution ? `<div class="kv"><h4>Distribution</h4><p>${esc(f?.distribution || s.distribution)}</p></div>` : ''}
@@ -1862,7 +1871,7 @@ function drawRange(s, ext, pub) {
   const el = $('sp-map'), leg = $('sp-leg');
   if (!el) return;
   if (!window.HWMap) { el.innerHTML = '<div class="empty small">Map unavailable.</div>'; return; }
-  const world = spPage.range === 'world', pack = PACK();
+  const world = spPage.range === 'world', pack = mapPack();
   const m = HWMap.create(el, { label: `Where ${s.common} occurs` }); spPage.map = { m };
   const still = () => spPage.map?.m === m && $('sp-map') === el;
   const GBIF_C = '#e07b1a', HW_C = '#9c3b14', MY_C = '#2b5d8c';
@@ -1877,7 +1886,7 @@ function drawRange(s, ext, pub) {
       + (sum ? `<div class="tiny muted" style="flex-basis:100%">${esc(sum)}</div>` : '');
   };
   m.points('gbif', [], { r: 4.5 });   // first, so HerpWatch and own records sit on top
-  m.setRegion(world ? 'world' : pack).then((reg) => {
+  m.setRegion(world ? 'world' : pack, world ? {} : mapInfo(pack)).then((reg) => {
     if (!still()) return;
     if (!world) {
       const P = window.HW_PACKDATA?.[pack], ps = P?.species.find((x) => x.id === s.id || x.sci === s.sci);
@@ -1891,7 +1900,8 @@ function drawRange(s, ext, pub) {
     if (!ext.gbif) { sum = navigator.onLine ? '' : 'Connect once to check GBIF records.'; paintLeg(); return; }
     if (!reg || !window.HWGbif) { paintLeg(); return; }
     sum = 'Checking GBIF records…'; paintLeg();
-    HWGbif.forSpecies({ key: ext.gbif, region: reg, sci: s.sci, family: s.family }).then((r) => {
+    // checked against the pack's own area (its island, district, state or country; the circle when it has no outline)
+    HWGbif.forSpecies({ key: ext.gbif, region: world ? reg : m.unitRegion() || reg, sci: s.sci, family: s.family }).then((r) => {
       if (!still()) return;
       const basis = { HUMAN_OBSERVATION: 'Observation', PRESERVED_SPECIMEN: 'Museum specimen', MATERIAL_SAMPLE: 'Sample', MATERIAL_CITATION: 'Published record', MACHINE_OBSERVATION: 'Machine observation', OCCURRENCE: 'Record', OBSERVATION: 'Observation' };
       // a GBIF point on an island of a district where the pack does NOT list the species is doubtful (old name, misidentification): shown hollow and counted apart

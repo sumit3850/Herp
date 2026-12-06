@@ -17,7 +17,8 @@ const HWGbif = require(path.join(ROOT, 'assets/gbif.js'));
 const code = process.argv[2] || 'IN-AN';
 const pack = JSON.parse(fs.readFileSync(path.join(ROOT, 'data/packs', `${code}.json`), 'utf8'));
 const geoFile = path.join(ROOT, 'data/geo', `${HWMap.geo.regionFile(code)}.topo.json`);
-const region = HWMap.geo.makeRegion(code, JSON.parse(fs.readFileSync(geoFile, 'utf8')));
+const whole = HWMap.geo.makeRegion(HWMap.geo.regionFile(code), JSON.parse(fs.readFileSync(geoFile, 'utf8')));
+const region = HWMap.geo.subRegion(whole, code) || whole;   // a district/island/province pack: only its own outline, as in the app
 const FEW = 3;
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));

@@ -88,10 +88,49 @@
     const groups = L.islands && L.districts ? L.districts : [];
     const bbox = bboxOf([...outline, ...parts].flatMap((f) => f.polys.map((p) => p[0])));
     const p0 = outline[0]?.props || {};
-    return { code, name: p0.name || code, kind: p0.kind || (code === 'world' ? 'world' : ''), outline: outline.length ? outline : parts, parts, groups, bbox };
+    return { code, name: p0.name || code, kind: p0.kind || (code === 'world' ? 'world' : ''), src: code === 'world' ? 'ne' : p0.src || 'osm',
+      outline: outline.length ? outline : parts, parts, groups, bbox, home: code === 'world' ? bbox : homeBox(outline.length ? outline : parts, bbox) };
+  }
+  /** the box to open on: the main landmass and everything chained to it by short gaps (France without its overseas departments,
+   *  the USA without Hawaii, Indonesia whole). Far-off parts are still drawn and reached by zooming out. */
+  function homeBox(fs, full) {
+    const polys = [];
+    for (const f of fs) for (const p of f.polys) polys.push({ b: bboxOf([p[0]]), a: Math.abs(ringArea(p[0])) });
+    if (polys.length < 2) return full;
+    polys.sort((x, y) => y.a - x.a);
+    const box = polys[0].b.slice(), used = new Set([0]);
+    const span = (b) => Math.hypot((b[2] - b[0]) * Math.cos(((b[1] + b[3]) / 2) * Math.PI / 180), b[3] - b[1]) * KM;
+    for (let grew = true; grew;) {
+      grew = false;
+      const gap = Math.max(500, span(box) * 0.5) / KM;   // degrees
+      const c = Math.cos(((box[1] + box[3]) / 2) * Math.PI / 180) || 1;
+      polys.forEach((q, i) => {
+        if (used.has(i)) return;
+        const dx = Math.max(0, q.b[0] - box[2], box[0] - q.b[2]) * c, dy = Math.max(0, q.b[1] - box[3], box[1] - q.b[3]);
+        if (Math.hypot(dx, dy) <= gap) { used.add(i); box[0] = Math.min(box[0], q.b[0]); box[1] = Math.min(box[1], q.b[1]); box[2] = Math.max(box[2], q.b[2]); box[3] = Math.max(box[3], q.b[3]); grew = true; }
+      });
+    }
+    return box;
+  }
+  /** longitudes of a region drawn east of 180 degrees (Russia, the USA, Fiji): bring a point onto the same side */
+  const wrapLng = (region, lng) => (region && region.bbox[2] > 180 && lng < region.bbox[0] ? lng + 360 : lng);
+  /** the part of a region a pack covers: an island, a district (its islands), a state of a country file, or the region itself */
+  function subRegion(region, code) {
+    if (!region || !code || code === region.code) return region;
+    const f = region.parts.find((x) => x.props.code === code) || region.groups.find((x) => x.props.code === code);
+    if (!f) return null;
+    const parts = region.groups.includes(f) ? region.parts.filter((x) => x.props.district === code) : [f];
+    return { code, name: f.props.name || code, kind: f.props.kind || '', src: region.src, outline: [f], parts: parts.length ? parts : [f], groups: [], bbox: f.bbox, home: f.bbox };
+  }
+  /** a circle (km) as a feature: the stand-in outline of a pack with no shape yet */
+  function circleFeature(props, lat, lng, km, n = 64) {
+    const c = Math.cos((lat * Math.PI) / 180) || 1, ring = [];
+    for (let i = 0; i <= n; i++) { const a = (i / n) * 2 * Math.PI; ring.push([lng + (Math.cos(a) * km) / KM / c, lat + (Math.sin(a) * km) / KM]); }
+    return makeFeature(props, [[ring]]);
   }
   /** is (lat, lng) in the region? Inside a polygon, or within tolKm of its coast (coarse outlines, beaches, mangroves, the sea for marine species) */
   function regionTest(region, lat, lng, tolKm = 0, exact = false) {
+    lng = wrapLng(region, lng);
     const b = region.bbox, pad = tolKm / KM + 0.01, c = Math.cos((lat * Math.PI) / 180) || 1;
     if (lat < b[1] - pad || lat > b[3] + pad || lng < b[0] - pad / c || lng > b[2] + pad / c) return { inside: false, km: Infinity };
     const fs = region.parts.length ? region.parts : region.outline;
@@ -101,6 +140,7 @@
     return { inside: best <= tolKm, km: best };
   }
   function featureAt(region, lat, lng) {
+    lng = wrapLng(region, lng);
     for (const f of region.parts) if (inFeature(f, lng, lat)) return f;
     return null;
   }
@@ -124,14 +164,17 @@
     out.push(out[0]);
     return 'POLYGON((' + out.map(([x, y]) => `${x.toFixed(3)} ${y.toFixed(3)}`).join(',') + '))';
   }
-  /** which file holds a region: a state/UT file, its parent state's for districts and islands, India, or the world */
+  /** which file holds a region: an Indian state/UT file (also for its districts and islands), India, another country's file
+   *  (also for its states/provinces, e.g. BD-C -> BD), or the world (an area code we have no outline for) */
   function regionFile(code) {
     if (!code || code === 'world') return 'world';
     if (code === 'IN') return 'IN';
     const m = /^IN-[A-Z]{2}/.exec(code);
-    return m ? m[0] : 'world';
+    if (m) return m[0];
+    const c = /^([A-Z]{2})(?:-|$)/.exec(code);
+    return c ? c[1] : 'world';
   }
-  const geo = { decodeTopo, makeRegion, regionTest, featureAt, inFeature, distKm, regionWKT, regionFile, bboxOf, KM };
+  const geo = { decodeTopo, makeRegion, regionTest, featureAt, inFeature, distKm, regionWKT, regionFile, subRegion, circleFeature, wrapLng, bboxOf, KM };
 
   // ───────────────────────── loading (browser) ─────────────────────────
   const CACHE = {};
@@ -140,13 +183,14 @@
     const s = typeof document !== 'undefined' && [...document.scripts].find((x) => /assets\/hwmap\.js/.test(x.src));
     return s ? s.src.replace(/assets\/hwmap\.js.*$/, '') : '';
   }
-  /** load the region for a code (falls back to the parent state, then India, then the world) */
+  /** load the file that holds a code. An Indian state falls back to India's file; anything else missing falls back to the
+   *  world land map (the caller sees region.code !== regionFile(code) and marks the area itself), never to another pack's area. */
   function load(code) {
     const file = regionFile(code);
     if (CACHE[file]) return CACHE[file];
     return (CACHE[file] = fetch(`${base()}data/geo/${file}.topo.json`).then((r) => { if (!r.ok) throw new Error(r.status); return r.json(); })
       .then((t) => makeRegion(file, t))
-      .catch((e) => { delete CACHE[file]; if (file !== 'world' && file !== 'IN') return load('IN'); if (file === 'IN') return load('world'); throw e; }));
+      .catch((e) => { delete CACHE[file]; if (file === 'world') throw e; return load(/^IN-/.test(file) ? 'IN' : 'world'); }));
   }
 
   // ───────────────────────── styles ─────────────────────────
@@ -186,6 +230,8 @@
 .hwm-tip img{display:block;max-width:100%;border-radius:6px;margin-top:4px}
 .hwm-tip:after{content:"";position:absolute;left:50%;bottom:-5px;width:10px;height:10px;background:inherit;transform:translateX(-50%) rotate(45deg)}
 .hwm-tip.below{transform:translate(-50%,12px)}.hwm-tip.below:after{bottom:auto;top:-5px}
+.hwm-note{position:absolute;left:8px;top:8px;right:52px;font:400 12px/1.35 var(--font,Inter,system-ui,sans-serif);color:var(--hwm-label);z-index:2;pointer-events:none}
+.hwm-note span{display:inline-block;background:color-mix(in srgb,var(--hwm-sea) 85%,transparent);padding:3px 8px;border-radius:8px}
 .hwm-msg{position:absolute;inset:0;display:grid;place-items:center;font:400 12px/1.4 var(--font,Inter,system-ui,sans-serif);color:var(--hwm-label);pointer-events:none}`;
   function injectCSS() {
     if (typeof document === 'undefined' || document.getElementById('hwmap-css')) return;
@@ -219,15 +265,18 @@
     const credit = document.createElement('div'); credit.className = 'hwm-credit'; el.appendChild(credit);
     const scale = document.createElement('div'); scale.className = 'hwm-scale'; el.appendChild(scale);
     const tip = document.createElement('div'); tip.className = 'hwm-tip'; tip.hidden = true; el.appendChild(tip);
+    const note = document.createElement('div'); note.className = 'hwm-note'; note.hidden = true; el.appendChild(note);
 
     const st = {
       region: null, proj: { lng0: 0, lat0: 0, c: 1 }, k: 1, tx: 0, ty: 0, w: 0, h: 0, kR: 0,
       layers: new Map(), hl: null, marker: null, me: null, pick: null, extraCredit: '', handlers: {}, pending: null, tipAt: null, dead: false, fitted: false,
     };
     // ── projection ──
-    const P = (lat, lng) => [(lng - st.proj.lng0) * st.proj.c, -(lat - st.proj.lat0)];
+    // outside the world view, longitudes are taken the short way round, so a region across 180 degrees (Russia, Fiji) stays whole
+    const wrap180 = (d) => ((((d + 180) % 360) + 360) % 360) - 180;
+    const P = (lat, lng) => [(st.wrap ? wrap180(lng - st.proj.lng0) : lng - st.proj.lng0) * st.proj.c, -(lat - st.proj.lat0)];
     const toScreen = (lat, lng) => { const [x, y] = P(lat, lng); return [x * st.k + st.tx, y * st.k + st.ty]; };
-    const toLatLng = (sx, sy) => { const x = (sx - st.tx) / st.k, y = (sy - st.ty) / st.k; return [st.proj.lat0 - y, st.proj.lng0 + x / st.proj.c]; };
+    const toLatLng = (sx, sy) => { const x = (sx - st.tx) / st.k, y = (sy - st.ty) / st.k, lng = st.proj.lng0 + x / st.proj.c; return [st.proj.lat0 - y, st.wrap ? wrap180(lng) : lng]; };
     const setProj = (lat0, lng0) => { st.proj = { lat0, lng0, c: Math.cos((lat0 * Math.PI) / 180) }; };
     const R5 = (v) => Math.round(v * 1e5) / 1e5;
     const ringD = (r) => {   // rings that cross the antimeridian (world land) are unwrapped instead of drawn across the map
@@ -375,7 +424,7 @@
     }
     /** show again what was last asked for: the data given to fit()/setView(), else the region */
     function refit() { return st.lastFit ? fitBox(...st.lastFit) : fitBox(regionBox(), st.regionFitOpts || {}); }
-    function regionBox() { return st.focus?.bbox || st.region?.bbox || [68, 6, 98, 37]; }
+    function regionBox() { return st.focus?.bbox || st.region?.home || st.region?.bbox || [68, 6, 98, 37]; }
 
     // ── tooltip ──
     function placeTip() {
@@ -489,21 +538,43 @@
 
     function emit(ev, ...a) { (st.handlers[ev] || []).forEach((f) => { try { f(...a); } catch (err) { console.error(err); } }); }
     function paintCredit() {
-      const base = st.region?.code === 'world' ? 'Land: Natural Earth' : st.region ? '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors' : '';
+      // the credit follows the data drawn: Natural Earth (public domain) for the world and other countries, OSM (ODbL) for India's files
+      const NE = '<a href="https://www.naturalearthdata.com" target="_blank" rel="noopener">Natural Earth</a>';
+      const base = !st.region ? '' : st.region.code === 'world' ? 'Land: ' + NE : st.region.src === 'ne' ? 'Boundaries: ' + NE
+        : '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors';
       credit.innerHTML = [st.extraCredit, base].filter(Boolean).join(' · ');
     }
 
     const api = {
       el, get region() { return st.region; }, get focus() { return st.focus || null; },
+      /** the area the current code covers, for point checks (GBIF): the unit (island, district, state), the stand-in circle, or the whole region */
+      unitRegion() {
+        const r = st.region, f = st.focus; if (!r) return null;
+        if (!f) return r;
+        if (f.props.kind === 'area') return { code: st.code, name: f.props.name, kind: 'area', src: r.src, outline: [f], parts: [f], groups: [], bbox: f.bbox, home: f.bbox };
+        return subRegion(r, f.props.code) || r;
+      },
       /** load and draw a region outline; districts/islands focus their parent state's map on themselves */
-      setRegion(code) {
+      setRegion(code, info = {}) {
         st.code = code;
         return load(code).then((r) => {
           if (st.dead || st.code !== code) return r;
-          st.region = r;
+          st.region = r; st.wrap = r.code !== 'world';
           st.focus = r.parts.find((f) => f.props.code === code) || r.groups.find((f) => f.props.code === code) || null;
-          const b = r.bbox; setProj((b[1] + b[3]) / 2, (b[0] + b[2]) / 2);
-          if (r.code === 'world') setProj(15, 0);
+          // no outline for this pack (no file for it, or the unit is not in its state's / country's file): a circle around its centre
+          st.layers.delete('_area'); note.hidden = true;
+          const missing = code !== 'world' && r.code === 'world';
+          const noUnit = !missing && !st.focus && code !== r.code && !(r.code === 'IN' && /^IN-[A-Z]{2}$/.test(code));
+          const name = info.name || code;
+          if ((missing || noUnit) && info.lat != null && info.lng != null && Number.isFinite(+info.lat) && Number.isFinite(+info.lng)) {
+            const km = info.km || { country: 350, state: 150, ut: 150, district: 40, island: 12 }[info.kind] || 50;
+            st.focus = circleFeature({ code, name, kind: 'area' }, +info.lat, +info.lng, km);
+            st.layers.set('_area', { type: 'line', pts: st.focus.polys[0][0].map(([x, y]) => [y, x]), o: { color: 'var(--hwm-hl-line)', width: 2, dash: '5 5' } });
+            note.innerHTML = `<span>${escH(missing ? `No outline for ${name} yet: the circle marks its approximate area.` : `${name} is not outlined on this map yet: the circle marks its approximate area.`)}</span>`;
+            note.hidden = false;
+          } else if (missing) { note.innerHTML = `<span>${escH(`No outline for ${name} yet.`)}</span>`; note.hidden = false; }
+          const b = missing && st.focus ? st.focus.bbox : r.home || r.bbox; setProj((b[1] + b[3]) / 2, (b[0] + b[2]) / 2);
+          if (r.code === 'world' && !st.focus) setProj(15, 0);
           drawRegion(); redraw(); paintCredit();
           if (opts.refit) st.lastFit = null;
           refit();
@@ -515,7 +586,7 @@
       points(id, pts, o = {}) { st.layers.set(id, { type: 'pts', pts: (pts || []).filter((q) => Number.isFinite(+q.lat) && Number.isFinite(+q.lng)).map((q) => ({ ...q, lat: +q.lat, lng: +q.lng })), o }); redraw(); return api; },
       /** polyline layer: [[lat, lng], ...]; opts { color, width, dash, opacity, label (html) } */
       line(id, latlngs, o = {}) { st.layers.set(id, { type: 'line', pts: (latlngs || []).map((q) => (Array.isArray(q) ? [+q[0], +q[1]] : [+q.lat, +q.lng])), o }); redraw(); return api; },
-      clear(id) { if (id == null) st.layers.clear(); else st.layers.delete(id); redraw(); hideTip(); return api; },
+      clear(id) { if (id == null) { for (const k of [...st.layers.keys()]) if (k !== '_area') st.layers.delete(k); } else st.layers.delete(id); redraw(); hideTip(); return api; },   // the stand-in circle stays
       layerIds() { return [...st.layers.keys()]; },
       /** shade islands/districts: a Set/array of codes (or district codes or names), or a function(props) → bool */
       highlight(sel) { st.hl = sel == null ? null : typeof sel === 'function' ? sel : new Set(sel); paintHL(); return api; },

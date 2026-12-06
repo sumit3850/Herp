@@ -1,0 +1,1 @@
+{"type":"Topology","arcs":[],"transform":{"scale":[1,1],"translate":[null,null]},"objects":{"states":{"type":"GeometryCollection","geometries":[{"type":null,"properties":{"code":"","name":"Vatican City","kind":"state"}}]},"region":{"type":"GeometryCollection","geometries":[{"type":null,"properties":{"code":"VA","name":"Vatican","kind":"country","src":"ne"}}]}}}

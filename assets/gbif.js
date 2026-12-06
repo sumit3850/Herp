@@ -6,6 +6,8 @@
  *   - are not fossils or captive/garden animals (FOSSIL_SPECIMEN, LIVING_SPECIMEN),
  *   - have coordinateUncertaintyInMeters ≤ 10 km when it is given,
  *   - carry none of the coordinate issues below, and are not recorded as absent.
+ * The region is the current pack's own outline (HWMap: an Indian state/island/district file, another country's Natural Earth
+ * file or one of its states, or the stand-in circle of a pack with no outline), so a Bangladesh pack keeps Bangladesh's points.
  * Works in the browser (global HWGbif, cached in localStorage for two weeks) and in Node (require), where
  * scripts/check-gbif.mjs uses the very same rules.
  */
@@ -73,7 +75,10 @@
   async function fetchRaw(key, region, { cap = 1500, tolKm = 2, fetchJSON = defaultFetch } = {}) {
     const G = geo();
     const q = [`taxonKey=${key}`, 'hasCoordinate=true', 'hasGeospatialIssue=false', 'occurrenceStatus=PRESENT'];
-    if (region && region.code !== 'world') q.push('geometry=' + encodeURIComponent(G.regionWKT(region, Math.max(10, tolKm + 8))));
+    // a whole country outside India (Natural Earth outline): ask GBIF by country, as a hull of France or Russia would cover half
+    // the world (or cross 180 degrees); the points are still checked against the outline in verify()
+    if (region && region.code !== 'world' && region.kind === 'country' && region.src === 'ne' && /^[A-Z]{2}$/.test(region.code)) q.push('country=' + region.code);
+    else if (region && region.code !== 'world') q.push('geometry=' + encodeURIComponent(G.regionWKT(region, Math.max(10, tolKm + 8))));
     const rows = []; let total = null, offset = 0;
     while (offset < cap) {
       const j = await fetchJSON(`${API}/occurrence/search?${q.join('&')}&limit=300&offset=${offset}`);

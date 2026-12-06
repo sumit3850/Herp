@@ -2,14 +2,19 @@
 
 ## What the app is
 An eBird-style recorder for the **herpetofauna of the Andaman & Nicobar Islands** (the default pack), with no extra structures:
-**Explore** (the landing page: the pack's species with photos, Merlin-style species pages, map, nearby) · **Record** (start a checklist) · **Checklists** (not submitted / submitted) · **Top 100** (leaderboard) · **Me** (stats, life list, packs, settings).
+**Home** (the landing page: avatar → Me, notifications bell, species search; checklist in progress; friends on an active trip; friends' latest observations with Lifer badges; "Log your first herp" when empty) · **Explore** (what is likely around now, Merlin-style species pages, map) · a raised round **+** in the middle (start a checklist in one tap, log a single observation, log a snake rescue) · **Life List** (lifers, bookmarks, import) · **Trips** (checklists not submitted / submitted, single observations, rescues, exports). **Me** (stats, packs, friends, settings) opens from the Home avatar; **Top 100** (leaderboard) from Home and Me.
+
+The structure follows the Agama app the owner liked, in HerpWatch's own design, but the recording checklist stays eBird-style.
+- **Explore**: where (a pack, your current location, or any island / district / state), when (around now = this month ± 1, a month, or all year), taxon silhouettes (snakes, lizards, turtles, crocs, frogs), family and genus, sort (most likely, family, A–Z), "only native" (hides introduced and doubtful; marine still show) and "hide species on my life list"; the hero shows likely-now, new lifers and species. Rows: photo · common name (endemics rufous, with a pin) · red "!" for venomous · *scientific name* · Jan–Dec month bars (current month highlighted) from HerpWatch records plus iNaturalist counts for the area, cached two weeks. "Likely" needs iNaturalist data or HerpWatch records for 15+ species; otherwise the whole checklist shows.
+- **Single observations** can have a rough date: day, month, year or not known (`date_precision`), plus island/district, "use current location" and an optional place name. A past date never takes today's GPS unless the user taps Use current location. Year-only and undated records stay off the public map.
+- **Life List**: sort newest / oldest / A–Z / family, filter by region and lifer year, list or grid; **Bookmarks** (a wish list, from the species page); **Import your list** (pasted names or a CSV, optional dates; imported records are private).
 
 **Packs** (like eBird packs): a pack is a region's checklist (any country, state, district, island or area) published from the dashboard/server. The app lists the packs on the server, downloads them for offline use, and records checklists against the chosen pack. Default pack: Andaman & Nicobar Islands (`IN-AN`).
 
 ## Design preferences (from the owner)
-- **No sidebars.** Navigation is a horizontal top bar on desktop and a bottom bar on phones.
+- **No sidebars.** Navigation is a horizontal top bar on desktop and a bottom bar on phones, with the round + in the middle (a green Record pill on desktop).
 - Keep the app simple and uncluttered: no repeated sections or duplicate stats.
-- **Professional, not boxy** (owner disliked the bordered, boxy look and the condensed number font): cards have no borders, only a soft shadow and 14px corners; lists use inset hairlines; family names are quiet uppercase labels, not grey bands; chips scroll sideways instead of wrapping; Explore opens with a green gradient header holding the pack name and its counts.
+- **Professional, not boxy** (owner disliked the bordered, boxy look and the condensed number font): cards have no borders, only a soft shadow and 14px corners; lists use inset hairlines; family names are quiet uppercase labels, not grey bands; chips scroll sideways instead of wrapping; Explore opens with a green gradient header holding the place (pack, near you, or a place) and its counts.
 - **Uniform type**: one standard family, **Inter** (self-hosted in `assets/fonts/`, so it works offline), weights 400/500/600/700, six sizes only: 12 · 14 · 16 · 18 · 24 · 32 px. Numbers use the same font with tabular figures, never a condensed face.
 - Colours (tokens in the v12 layer of `app.html`): background #f4f6f7, white surfaces, ink #0f1c22, muted #56666e, hairlines #ebeff1, accent emerald #0a7b65 (seen counts too), rufous #b4441a for endemics, amber #b26a00 for heard. Dark mode and red night mode have their own token sets.
 - Recording checklist is the simplest possible (not a copy of eBird): each row is **common name** (endemics in rufous) · *scientific name* · tag, and one count bubble. **Tap the species = +1; tap the number = edit** (− / + / type, present-not-counted, heard only, photos & notes, remove). Explore lists show photo thumbnails.
@@ -24,3 +29,4 @@ An eBird-style recorder for the **herpetofauna of the Andaman & Nicobar Islands*
 - Every record belongs to the account that made it (`user_id` can't change; RLS: users see only their own rows).
 - Unsent records on a shared phone are tagged with their owner and only upload for that account.
 - Public pages show usernames only, never full names, e-mails or phone numbers.
+- Friends: anyone can follow a recorder by username. Followers see only that person's **public** records, with the island/district and date (never the point or the place name). An active trip is shown only between people who follow each other, again with the island/district only.

@@ -1350,6 +1350,144 @@ grant select, insert, update, delete on public.rescues to authenticated;
 drop trigger if exists keep_owner on public.rescues;
 create trigger keep_owner before update on public.rescues for each row execute function public.keep_owner();
 
+-- ═════════════════════════════════════════════════════════════════════════
+-- v10: friends, bookmarks and rough dates
+--   • follow other recorders by username; Home shows their latest public records (usernames only)
+--   • friends who follow each other see when the other is out on a trip right now
+--   • bookmarks (a species wish list), private to each person
+--   • an observation can keep an exact day, a month, a year or no date at all (old records, imported lists)
+-- ═════════════════════════════════════════════════════════════════════════
+alter table public.sightings add column if not exists date_precision text not null default 'day';
+do $$ begin
+  if not exists (select 1 from pg_constraint where conname = 'sightings_date_precision_ok') then
+    alter table public.sightings add constraint sightings_date_precision_ok check (date_precision in ('day','month','year','none'));
+  end if;
+end $$;
+
+create table if not exists public.follows (
+  follower   uuid not null references auth.users(id) on delete cascade,
+  followee   uuid not null references auth.users(id) on delete cascade,
+  created_at timestamptz not null default now(),
+  primary key (follower, followee),
+  check (follower <> followee)
+);
+create index if not exists follows_followee_idx on public.follows(followee);
+alter table public.follows enable row level security;
+drop policy if exists "own follows" on public.follows;
+create policy "own follows" on public.follows for select using (follower = auth.uid() or followee = auth.uid());
+drop policy if exists "follow" on public.follows;
+create policy "follow" on public.follows for insert with check (follower = auth.uid() and public.is_active());
+drop policy if exists "unfollow" on public.follows;
+create policy "unfollow" on public.follows for delete using (follower = auth.uid());
+grant select, insert, delete on public.follows to authenticated;
+
+create table if not exists public.wishlist (
+  user_id    uuid not null references auth.users(id) on delete cascade,
+  species_id text not null references public.species(id) on delete cascade,
+  created_at timestamptz not null default now(),
+  primary key (user_id, species_id)
+);
+alter table public.wishlist enable row level security;
+drop policy if exists "own rows" on public.wishlist;
+create policy "own rows" on public.wishlist for all using (user_id = auth.uid()) with check (user_id = auth.uid());
+grant select, insert, delete on public.wishlist to authenticated;
+
+-- follow / unfollow by username (profiles of other people are not readable directly)
+create or replace function public.follow_user(p_username text) returns text
+language plpgsql security definer set search_path = public as $$
+declare t uuid; u text;
+begin
+  if auth.uid() is null or not public.is_active() then raise exception 'sign in first' using errcode = '42501'; end if;
+  select id, username into t, u from public.profiles where lower(username) = lower(trim(p_username)) and status = 'approved';
+  if t is null then raise exception 'No recorder with the username %', trim(p_username) using errcode = 'P0002'; end if;
+  if t = auth.uid() then raise exception 'That is you' using errcode = '22023'; end if;
+  insert into public.follows (follower, followee) values (auth.uid(), t) on conflict do nothing;
+  return u;
+end $$;
+create or replace function public.unfollow_user(p_username text) returns void
+language sql security definer set search_path = public as $$
+  delete from public.follows f using public.profiles p
+  where f.follower = auth.uid() and f.followee = p.id and lower(p.username) = lower(trim(p_username));
+$$;
+
+-- the people I follow: username, whether they follow me back, species they have shared publicly
+create or replace function public.my_following()
+returns table(username text, mutual boolean, species bigint, since timestamptz)
+language sql security definer stable set search_path = public as $$
+  select p.username,
+         exists(select 1 from public.follows b where b.follower = f.followee and b.followee = auth.uid()),
+         (select count(distinct x.species_id) from public.sightings x where x.user_id = f.followee and x.privacy in ('public','restricted') and x.review_status <> 'rejected'),
+         f.created_at
+  from public.follows f join public.profiles p on p.id = f.followee
+  where f.follower = auth.uid()
+  order by p.username;
+$$;
+create or replace function public.my_followers_count() returns bigint
+language sql security definer stable set search_path = public as $$ select count(*) from public.follows where followee = auth.uid(); $$;
+
+-- friends' latest records: public ones only, not rejected; place is the island/district/state only,
+-- never the point or the place name; usernames only. lifer = their first record of that species.
+create or replace function public.friends_latest(p_limit int default 40)
+returns table(id uuid, species_id text, species_text text, common_name text, scientific_name text, observed_at timestamptz, date_precision text,
+              place text, username text, lifer boolean, photo text)
+language sql security definer stable set search_path = public as $$
+  select x.id, x.species_id, case when x.species_id is null then x.species_text else '' end, sp.common_name, sp.scientific_name, x.observed_at, x.date_precision,
+         coalesce((select r.name from public.regions r where r.code = coalesce(x.island_code, x.district_code, x.state_code, x.region_code)), ''),
+         p.username,
+         x.species_id is not null and not exists(select 1 from public.sightings y where y.user_id = x.user_id and y.species_id = x.species_id
+                                                  and y.review_status <> 'rejected' and (y.observed_at, y.id) < (x.observed_at, x.id)),
+         coalesce((select ph.url from public.photos ph where ph.sighting_id = x.id order by ph.created_at limit 1), x.photos->>0)
+  from public.follows f
+  join public.sightings x on x.user_id = f.followee
+  join public.profiles p on p.id = f.followee
+  left join public.species sp on sp.id = x.species_id
+  where f.follower = auth.uid() and x.privacy = 'public' and x.review_status <> 'rejected'
+  order by x.observed_at desc, x.created_at desc
+  limit least(greatest(coalesce(p_limit, 40), 1), 200);
+$$;
+
+-- friends (who follow each other) out on a trip right now: started in the last 14 hours and not finished
+create or replace function public.friends_active_trips()
+returns table(username text, started_at timestamptz, place text)
+language sql security definer stable set search_path = public as $$
+  select p.username, t.started_at,
+         coalesce((select r.name from public.regions r where r.code = coalesce(t.island_code, t.district_code, t.state_code, t.region_code)), '')
+  from public.follows f
+  join public.follows b on b.follower = f.followee and b.followee = auth.uid()
+  join public.trips t on t.user_id = f.followee
+  join public.profiles p on p.id = f.followee
+  where f.follower = auth.uid() and t.status in ('active','paused') and t.ended_at is null and t.started_at > now() - interval '14 hours'
+  order by t.started_at desc;
+$$;
+revoke all on function public.follow_user(text), public.unfollow_user(text), public.my_following(), public.my_followers_count(), public.friends_latest(int), public.friends_active_trips() from public, anon;
+grant execute on function public.follow_user(text), public.unfollow_user(text), public.my_following(), public.my_followers_count(), public.friends_latest(int), public.friends_active_trips() to authenticated;
+
+-- public observations: records with only a rough year (or no date) stay off the public map
+create or replace function public.public_observations(p_species text default null, p_family text default null, p_from date default null, p_to date default null,
+                                                      p_region text default null, p_status text default null, p_limit int default 3000)
+returns table(id uuid, species_id text, common_name text, scientific_name text, family text, taxon_group text, count int, observed_at timestamptz,
+              lat double precision, lng double precision, precise boolean, location_name text, state_code text, district_code text, island_code text,
+              habitat text, microhabitat text, notes text, review_status text, photo text, observer text, evidence text)
+language sql security definer stable set search_path = public as $$
+  select x.id, x.species_id, sp.common_name, sp.scientific_name, sp.family, sp.taxon_group, x.count, x.observed_at,
+         case when coalesce(sp.sensitive, false) then round(x.lat::numeric, coalesce((public.setting('sensitive_blur_decimals'))::int, 1))::float8 else x.lat end,
+         case when coalesce(sp.sensitive, false) then round(x.lng::numeric, coalesce((public.setting('sensitive_blur_decimals'))::int, 1))::float8 else x.lng end,
+         not coalesce(sp.sensitive, false), x.location_name, x.state_code, x.district_code, x.island_code,
+         x.habitat, x.microhabitat, case when coalesce(sp.sensitive, false) then '' else x.notes end, x.review_status,
+         coalesce((select p.url from public.photos p where p.sighting_id = x.id order by p.created_at limit 1), x.photos->>0),
+         (select pr.username from public.profiles pr where pr.id = x.user_id), x.evidence
+  from public.sightings x left join public.species sp on sp.id = x.species_id
+  where x.privacy = 'public' and x.review_status <> 'rejected' and x.lat is not null and x.date_precision in ('day','month')
+    and (p_species is null or x.species_id = p_species)
+    and (p_family is null or sp.family = p_family)
+    and (p_from is null or x.observed_at >= p_from) and (p_to is null or x.observed_at < p_to + 1)
+    and (p_region is null or p_region in (x.region_code, x.state_code, x.district_code, x.island_code))
+    and (p_status is null or x.review_status = p_status)
+  order by x.observed_at desc
+  limit least(coalesce(p_limit, 3000), 5000);
+$$;
+grant execute on function public.public_observations(text, text, date, date, text, text, int) to anon, authenticated;
+
 
 -- GENERATED by scripts/build-seed.mjs from data/seed.js — re-run the script, do not hand-edit.
 begin;

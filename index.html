@@ -131,6 +131,7 @@ h2{font-size:clamp(30px,4.4vw,48px);font-weight:700}
 .a-nav{position:absolute;left:0;right:0;bottom:0;height:56px;background:rgba(255,255,255,.92);border-top:1px solid #edf1f3;display:flex;justify-content:space-around;align-items:flex-start;padding-top:8px;font-size:8.5px;color:var(--muted)}
 .a-nav span{display:flex;flex-direction:column;align-items:center;gap:2px}.a-nav .ic{width:15px;height:15px}
 .a-nav span.on{color:var(--em);font-weight:600}.a-nav span.on .ic{background:var(--em-soft);border-radius:999px;width:30px;padding:0 7px;height:18px}
+.a-nav span.plus{width:34px;height:34px;border-radius:50%;background:var(--em);color:#fff;display:grid;place-items:center;margin-top:-16px;box-shadow:0 0 0 3px #fff,0 4px 10px rgba(10,123,101,.35)}.a-nav span.plus .ic{width:18px;height:18px;color:#fff}
 .a-stop{position:absolute;left:12px;right:12px;bottom:14px;display:flex;align-items:center;gap:8px}
 .a-stop span{width:34px;height:34px;border-radius:10px;background:var(--surface-2);display:grid;place-items:center}.a-stop span .ic{width:15px;height:15px}
 .a-stop b{margin-left:auto;background:var(--em);color:#fff;border-radius:12px;padding:9px 26px;font-size:13px}
@@ -321,7 +322,7 @@ footer .grow{flex:1}
     <div class="wrap">
       <div>
         <div class="chapters" id="chapters">
-          <div class="chap on"><div class="num">01 · Explore</div><h2>The whole islands' list, ready before you set out.</h2><p class="lead">Explore opens on the pack: 20 amphibians and 99 reptiles, family by family, endemics in rust-red. Filter to snakes, to what's been seen this month, or to what you haven't found yet.</p>
+          <div class="chap on"><div class="num">01 · Explore</div><h2>Know what's likely before you set out.</h2><p class="lead">Explore shows the species likely around now, near you or on any island, with bars of records month by month. 20 amphibians and 99 reptiles, endemics in rust-red. Narrow it to snakes, to one family, or to the lifers you still need.</p>
             <ul><li><span data-ic="check"></span>Names follow the Reptile Database and Amphibian Species of the World</li><li><span data-ic="check"></span>Download the pack once, use it with no signal</li></ul></div>
           <div class="chap"><div class="num">02 · Record</div><h2>Tap the species. That's a count.</h2><p class="lead">Start is one tap. Each tap on a name adds one; tap the number to type a count, mark it heard only, add photos or a note. Time, track and distance run by themselves.</p>
             <ul><li><span data-ic="check"></span>Protocol, observers and effort are asked once, at the end</li><li><span data-ic="check"></span>GPS refines in the background, so taps never wait</li></ul></div>
@@ -455,7 +456,7 @@ function phoneHTML(screens) {
     <div class="face front"><div class="screen"><div class="island"></div>${screens.map((s, i) => `<div class="scr${i === 0 ? ' on' : ''}">${s}</div>`).join('')}</div></div><div class="glare"></div>`;
 }
 const sbar = (dark) => `<div class="sb" ${dark ? 'style="color:#ff4d3d"' : ''}><span>9:41</span><span class="r"><i style="width:12px"></i><i></i></span></div>`;
-const nav = (on) => `<div class="a-nav">${[['search', 'Explore'], ['circle-dot', 'Record'], ['files', 'Checklists'], ['trophy', 'Top 100'], ['circle-user', 'Me']].map(([i, l]) => `<span class="${l === on ? 'on' : ''}">${ic(i)}${l}</span>`).join('')}</div>`;
+const nav = (on) => `<div class="a-nav">${[['house', 'Home'], ['compass', 'Explore'], ['plus', '+'], ['list-checks', 'Life List'], ['files', 'Trips']].map(([i, l]) => l === '+' ? `<span class="plus">${ic(i)}</span>` : `<span class="${l === on || (on === 'Top 100' && l === 'Home') ? 'on' : ''}">${ic(i)}${l}</span>`).join('')}</div>`;
 const row = (s, cnt) => `<div class="a-row ${'EAN'.includes(s.tag) && s.tag ? 'end' : ''}">${cnt === undefined ? `<span class="a-th" style="background:${gcol(s.group)}">${ic(gic(s.group))}</span>` : ''}<span class="a-nm"><b>${esc(s.common)}${s.tag ? `<span class="a-tag">${esc(s.tag)}</span>` : ''}</b><i>${esc(s.sci)}</i></span>${cnt !== undefined ? `<span class="a-cnt${cnt ? ' has' : ''}" data-c="${cnt}">${cnt || '+'}</span>` : ''}</div>`;
 function scrExplore() {
   const pick = ['Andaman Krait', 'Andaman Pit Viper', 'King Cobra', 'Andaman Cobra'].map(byName).filter(Boolean);

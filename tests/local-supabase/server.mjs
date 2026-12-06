@@ -232,7 +232,7 @@ async function rest(req, res, name, url) {
     }
     const h = out.count != null ? { 'content-range': `0-${Math.max(0, (data?.length || 1) - 1)}/${out.count}` } : {};
     if (out.status === 204 || data === null && req.method !== 'GET' && !name.startsWith('rpc/')) { res.writeHead(out.status === 201 ? 201 : 204, { ...cors, ...h }); return res.end(); }
-    return send(res, out.status, data, h);
+    return send(res, out.status, typeof data === 'string' ? JSON.stringify(data) : data, h);   // a text result is still JSON, as in PostgREST
   } catch (e) { return pgErr(res, e); }
 }
 

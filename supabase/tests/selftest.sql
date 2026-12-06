@@ -471,6 +471,60 @@ begin
     select count(*) into n from storage.buckets where id in ('photos', 'species');
     r := r || jsonb_build_object('a','10 platform','t','photo storage buckets exist','ok', n = 2,'d', n || ' of 2');
 
+    -- ── friends, bookmarks, rough dates (v10) ────────────────────────────────
+    begin
+      reset role;
+      perform set_config('request.jwt.claims', '', true); perform set_config('request.jwt.claim.sub', '', true);
+      insert into public.sightings (id, user_id, species_id, count, lat, lng, region_code, privacy, review_status, observed_at)
+        values ('00000000-0000-4000-8000-0000000d0001', RV, any_sp, 1, 11.62, 92.72, g_region, 'public', 'pending', now() - interval '3 hours'),
+               ('00000000-0000-4000-8000-0000000d0002', RV, any_sp, 1, 11.63, 92.73, g_region, 'private', 'pending', now() - interval '2 hours');
+      insert into public.trips (id, user_id, region_code, protocol, status, started_at) values ('00000000-0000-4000-8000-0000000a0009', RV, g_region, 'incidental', 'active', now() - interval '30 minutes');
+      perform set_config('request.jwt.claims', json_build_object('sub', F, 'role', 'authenticated')::text, true);
+      perform set_config('request.jwt.claim.sub', F::text, true);
+      set local role authenticated;
+      select public.follow_user('HWTEST_REV') into v;
+      r := r || jsonb_build_object('a','11 friends','t','follow a recorder by username','ok', v = 'hwtest_rev','d', coalesce(v, 'NULL'));
+      begin perform public.follow_user('hwtest_field_nobody_has_this'); r := r || jsonb_build_object('a','11 friends','t','unknown username is refused','ok', false,'d', 'followed');
+      exception when others then r := r || jsonb_build_object('a','11 friends','t','unknown username is refused','ok', true,'d', sqlerrm); end;
+      begin insert into public.follows (follower, followee) values (RV, F); r := r || jsonb_build_object('a','11 friends','t','cannot make someone else follow','ok', false,'d', 'inserted');
+      exception when others then r := r || jsonb_build_object('a','11 friends','t','cannot make someone else follow','ok', true,'d', sqlerrm); end;
+      select count(*), bool_and(username = 'hwtest_rev' and place <> '') into n, b from public.friends_latest(50);
+      r := r || jsonb_build_object('a','11 friends','t','friends'' latest: public records only, with a coarse place and username','ok', n = 1 and b,'d', n || ' rows');
+      select lifer into b from public.friends_latest(50) limit 1;
+      r := r || jsonb_build_object('a','11 friends','t','a friend''s first record of a species is marked as a lifer','ok', coalesce(b, false),'d', '');
+      select count(*) into n from public.friends_active_trips();
+      r := r || jsonb_build_object('a','11 friends','t','active trips stay hidden until you follow each other','ok', n = 0,'d', n || ' visible');
+      reset role;
+      perform set_config('request.jwt.claims', json_build_object('sub', RV, 'role', 'authenticated')::text, true);
+      perform set_config('request.jwt.claim.sub', RV::text, true);
+      set local role authenticated;
+      perform public.follow_user('hwtest_field');
+      reset role;
+      perform set_config('request.jwt.claims', json_build_object('sub', F, 'role', 'authenticated')::text, true);
+      perform set_config('request.jwt.claim.sub', F::text, true);
+      set local role authenticated;
+      select count(*) into n from public.friends_active_trips();
+      r := r || jsonb_build_object('a','11 friends','t','friends who follow each other see an active trip','ok', n = 1,'d', n || ' visible');
+      select mutual into b from public.my_following() where username = 'hwtest_rev';
+      r := r || jsonb_build_object('a','11 friends','t','following list shows who follows back','ok', coalesce(b, false),'d', '');
+      insert into public.wishlist (user_id, species_id) values (F, any_sp);
+      select count(*) into n from public.wishlist;
+      r := r || jsonb_build_object('a','11 friends','t','bookmarks: own wish list','ok', n = 1,'d', n || ' rows');
+      begin insert into public.wishlist (user_id, species_id) values (RV, any_sp); r := r || jsonb_build_object('a','11 friends','t','bookmarks: cannot write someone else''s list','ok', false,'d', 'inserted');
+      exception when others then r := r || jsonb_build_object('a','11 friends','t','bookmarks: cannot write someone else''s list','ok', true,'d', sqlerrm); end;
+      insert into public.sightings (id, user_id, species_id, count, lat, lng, region_code, privacy, observed_at, date_precision)
+        values ('00000000-0000-4000-8000-0000000d0003', F, any_sp, 1, 11.64, 92.74, g_region, 'public', '2019-01-01', 'year');
+      select count(*) into n from public.public_observations(null, null, null, null, null, null, 5000) where id = '00000000-0000-4000-8000-0000000d0003';
+      r := r || jsonb_build_object('a','11 friends','t','rough dates: a year-only record is saved but kept off the public map','ok', n = 0,'d', n || ' on the map');
+      begin insert into public.sightings (id, user_id, species_id, count, date_precision) values (gen_random_uuid(), F, any_sp, 1, 'week');
+        r := r || jsonb_build_object('a','11 friends','t','rough dates: only day, month, year or none','ok', false,'d', 'week accepted');
+      exception when others then r := r || jsonb_build_object('a','11 friends','t','rough dates: only day, month, year or none','ok', true,'d', sqlerrm); end;
+      perform public.unfollow_user('hwtest_rev');
+      select count(*) into n from public.friends_latest(50);
+      r := r || jsonb_build_object('a','11 friends','t','unfollow removes their records from Home','ok', n = 0,'d', n || ' rows');
+      reset role;
+    exception when others then reset role; r := r || jsonb_build_object('a','11 friends','t','friends','ok', false,'d', sqlerrm); end;
+
     raise exception 'HW_SELFTEST_DONE';
   exception when others then
     if sqlerrm <> 'HW_SELFTEST_DONE' then

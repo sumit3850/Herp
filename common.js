@@ -248,7 +248,9 @@
   // the observation columns the field app may write (review fields are server-controlled)
   const OBS_COLS = ['id', 'trip_id', 'user_id', 'species_id', 'species_text', 'count', 'lat', 'lng', 'accuracy_m', 'elevation_m', 'observed_at', 'region_code', 'state_code',
     'district_code', 'island_code', 'location_name', 'life_stage', 'sex', 'notes', 'photos', 'id_confidence', 'evidence', 'mortality', 'origin', 'habitat', 'microhabitat',
-    'behaviour', 'activity', 'weather', 'temperature_c', 'privacy'];
+    'behaviour', 'activity', 'weather', 'temperature_c', 'privacy', 'date_precision'];
+  // rough dates need database v10; an exact day is the server default, so it is only sent when it differs
+  const obsRow = (o) => { const r = pick(o, OBS_COLS); if (!r.date_precision || r.date_precision === 'day') delete r.date_precision; return r; };
   const SESSION_COLS = ['id', 'user_id', 'region_code', 'protocol', 'survey_type', 'title', 'status', 'started_at', 'ended_at', 'duration_min', 'paused_min', 'distance_km', 'observers',
     'complete', 'track', 'lat', 'lng', 'start_accuracy_m', 'start_elevation_m', 'end_lat', 'end_lng', 'location_name', 'state_code', 'district_code', 'island_code', 'weather', 'notes'];
   const pick = (o, cols) => Object.fromEntries(cols.filter((k) => o[k] !== undefined).map((k) => [k, o[k] === '' && /_code$/.test(k) ? null : o[k]]));
@@ -374,7 +376,7 @@
       const s = pick({ ...session, user_id: m.id, protocol: PROTOCOL_OF[session.survey_type] || 'incidental' }, SESSION_COLS);
       ok(await sb.from('trips').upsert(s));
       if (removed.length) ok(await sb.from('sightings').delete().in('id', removed).eq('user_id', m.id));
-      if (observations.length) ok(await sb.from('sightings').upsert(observations.map((o) => pick({ ...o, trip_id: session.id, user_id: m.id }, OBS_COLS))));
+      if (observations.length) ok(await sb.from('sightings').upsert(observations.map((o) => obsRow({ ...o, trip_id: session.id, user_id: m.id }))));
       for (let i = 0; i < points.length; i += 500)
         ok(await sb.from('track_points').upsert(points.slice(i, i + 500).map((p) => ({ ...p, session_id: session.id, user_id: m.id })), { onConflict: 'session_id,t', ignoreDuplicates: true }));
       if (photos.length) ok(await sb.from('photos').upsert(photos.map((p) => ({ ...p, user_id: m.id }))));
@@ -382,7 +384,7 @@
     },
     async saveObservation({ observation, photos = [] }) {
       need(); const m = await me();
-      ok(await sb.from('sightings').upsert(pick({ ...observation, user_id: m.id }, OBS_COLS)));
+      ok(await sb.from('sightings').upsert(obsRow({ ...observation, user_id: m.id })));
       if (photos.length) ok(await sb.from('photos').upsert(photos.map((p) => ({ ...p, user_id: m.id }))));
       return true;
     },
@@ -423,6 +425,17 @@
     async speciesNotes(id) { need(); const r = await sb.from('species_notes').select('id,section,body,sources,author_name,decided_at,created_at').eq('species_id', id).eq('status', 'approved').order('created_at'); return r.error ? [] : r.data; },
     /** snake rescue log (private to the rescuer) */
     async saveRescue(r) { need(); const m = await me(); ok(await sb.from('rescues').upsert({ ...pick(r, ['id', 'species_id', 'species_text', 'count', 'rescued_at', 'lat', 'lng', 'accuracy_m', 'location_name', 'state_code', 'district_code', 'island_code', 'situation', 'outcome', 'release_lat', 'release_lng', 'release_place', 'released_at', 'notes', 'photos']), user_id: m.id })); },
+    // ── friends & bookmarks (database v10; older databases just return nothing) ──
+    async follow(username) { need(); return ok(await sb.rpc('follow_user', { p_username: username })); },
+    async unfollow(username) { need(); ok(await sb.rpc('unfollow_user', { p_username: username })); },
+    async following() { need(); const r = await sb.rpc('my_following'); return r.error ? [] : r.data; },
+    async followersCount() { need(); const r = await sb.rpc('my_followers_count'); return r.error ? 0 : +r.data || 0; },
+    async friendsLatest(limit = 40) { need(); const r = await sb.rpc('friends_latest', { p_limit: limit }); return r.error ? [] : r.data; },
+    async friendsActiveTrips() { need(); const r = await sb.rpc('friends_active_trips'); return r.error ? [] : r.data; },
+    async wishlist() { need(); const r = await sb.from('wishlist').select('species_id,created_at'); return r.error ? null : r.data; },
+    async setWish(speciesId, on) { need(); const m = await me(); ok(on ? await sb.from('wishlist').upsert({ user_id: m.id, species_id: speciesId }) : await sb.from('wishlist').delete().eq('user_id', m.id).eq('species_id', speciesId)); },
+    /** a trip shows as "active" to friends while it is being recorded (best effort, no observations) */
+    async markTripActive(session) { need(); const m = await me(); ok(await sb.from('trips').upsert(pick({ ...session, user_id: m.id, status: 'active', protocol: PROTOCOL_OF[session.survey_type] || 'incidental' }, SESSION_COLS))); },
     async deleteRescue(id) { need(); ok(await sb.from('rescues').delete().eq('id', id)); },
     async myRescues() { need(); const m = await me(); const r = await sb.from('rescues').select('*').eq('user_id', m.id).order('rescued_at', { ascending: false }).limit(2000); return r.error ? [] : r.data; },
     async nearbySpecies(lat, lng, km = 10, days = 3650) { need(); return ok(await sb.rpc('nearby_species', { p_lat: lat, p_lng: lng, p_km: km, p_days: days })); },

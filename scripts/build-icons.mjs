@@ -8,7 +8,7 @@ const NAMES = ['book-open', 'scan-search', 'clipboard-list', 'route', 'user', 't
   'file-down', 'badge-check', 'shopping-bag', 'mail', 'layout-dashboard', 'locate-fixed', 'timer', 'footprints', 'car', 'flag', 'arrow-right', 'monitor-smartphone',
   'house', 'pause', 'compass', 'mountain', 'image', 'history', 'message-square', 'trees', 'waves', 'droplets', 'sunrise', 'thermometer', 'cloud-sun', 'filter',
   'calendar', 'sliders-horizontal', 'circle-help', 'circle-x', 'clock', 'ruler', 'file-spreadsheet', 'file-text', 'shield', 'list', 'pencil', 'cloud-upload', 'rotate-ccw', 'crosshair', 'users', 'trophy', 'circle-dot', 'files', 'circle-user',
-  'wifi-off', 'hand', 'life-buoy', 'pen-line', 'globe', 'mic', 'worm', 'droplet', 'shell', 'qr-code'];
+  'wifi-off', 'hand', 'life-buoy', 'pen-line', 'globe', 'mic', 'worm', 'droplet', 'shell', 'qr-code', 'bell', 'bookmark', 'bookmark-check', 'user-plus', 'locate', 'upload', 'sparkles', 'map-pin-off'];
 const out = {};
 for (const n of NAMES) {
   const svg = readFileSync(`${dir}/${n}.svg`, 'utf8');

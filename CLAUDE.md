@@ -31,7 +31,7 @@ The structure follows the Agama app the owner liked, in HerpWatch's own design, 
 
 ## Data quality and publishing (schema v12)
 - **Darwin Core** export on the dashboard (occurrence or sampling-event dataset, zip with meta.xml and an eml.xml template to fill in). Each user picks a data licence in Me (CC0 / CC BY / CC BY-NC, default CC BY); the dataset takes the most restrictive one.
-- **Review flags** (far from the pack's range, out of season, unusual counts…) and a **two-reviewer rule** for sensitive and IUCN CR/EN/VU species; one reviewer can't verify twice.
+- **Review flags** (not on the checklist, month never recorded, very high count, rare species without a photo, far from the region, impossible date) and a **two-reviewer rule** for sensitive and IUCN CR/EN/VU species; one reviewer can't verify twice.
 - **Taxonomy**: `species_synonyms` (`data/synonyms.json`), Admin merge/split on the dashboard; each record keeps its original scientific name.
 - **Sensitive species** are automatic (IUCN CR/EN/VU or trade risk, Admin can override): public points generalised to ≥0.1°, place names hidden, optional embargo days.
 - **Backups**: `.github/workflows/backup.yml` makes an encrypted dump; needs the `SUPABASE_DB_URL` and `BACKUP_PASSPHRASE` secrets. Restore steps in README.

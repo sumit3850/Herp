@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 1200" preserveAspectRatio="xMidYMid slice">
   <defs>
-    <linearGradient id="g" x1="0" y1="0" x2="0.6" y2="1"><stop offset="0" stop-color="#0d2a1e"/><stop offset=".6" stop-color="#173f2c"/><stop offset="1" stop-color="#1f5b3c"/></linearGradient>
+    <linearGradient id="g" x1="0" y1="0" x2="0.6" y2="1"><stop offset="0" stop-color="#0d2a1e"/><stop offset=".6" stop-color="#173f2c"/><stop offset="1" stop-color="#1b2430"/></linearGradient>
     <radialGradient id="l" cx=".75" cy=".18" r=".6"><stop offset="0" stop-color="#7cc79a" stop-opacity=".22"/><stop offset="1" stop-color="#7cc79a" stop-opacity="0"/></radialGradient>
     <pattern id="grid" width="60" height="60" patternUnits="userSpaceOnUse"><path d="M60 0H0V60" fill="none" stroke="#e8f1ea" stroke-opacity=".035" stroke-width="1"/></pattern>
   </defs>

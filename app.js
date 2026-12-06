@@ -15,7 +15,7 @@ const S = {
   guide: { pack: 'all', filters: new Set(), q: '', family: '', genus: '', order: '' },
 };
 const byId = (id) => S.index.find((s) => s.id === id);
-const packOf = (id) => S.packs.find((p) => p.id === id) || { name: id || 'Other', emoji: '', color: '#0a7b65' };
+const packOf = (id) => S.packs.find((p) => p.id === id) || { name: id || 'Other', emoji: '', color: '#2b5d8c' };
 const regionOf = (c) => S.regions.find((r) => r.code === c);
 const regionName = (c) => regionOf(c)?.name || c || '';
 const isUnlocked = (id) => !!S.unlocked[id];
@@ -1651,13 +1651,13 @@ async function paintExMap() {
     for (const s of allMySessions()) {
       const pend = outbox().find((x) => x.kind === 'session' && x.id === s.id);
       const tr = pend?.session.track || s.track || [];
-      if (tr.length > 1) exMap.m.line('route-' + s.id, tr, { color: '#0a7b65', width: 3, opacity: 0.8, label: `${esc(s.title || SURVEY_TYPES[s.survey_type])}<br>${fmtDT(s.started_at)} · ${(+s.distance_km || 0).toFixed(2)} km` });
+      if (tr.length > 1) exMap.m.line('route-' + s.id, tr, { color: '#2b5d8c', width: 3, opacity: 0.8, label: `${esc(s.title || SURVEY_TYPES[s.survey_type])}<br>${fmtDT(s.started_at)} · ${(+s.distance_km || 0).toFixed(2)} km` });
     }
     const live = SES(); if (live?.track.length > 1) exMap.m.line('live', live.track, { color: '#c53030', width: 3, dash: '6 6', label: 'Session in progress' });
   }
   exMap.m.points('obs', dots, { r: 6 });
   $('ex-n').textContent = `${pts.length} records`;
-  $('ex-leg').innerHTML = [...groups].filter(Boolean).map((g) => `<span><i style="background:${GROUP_COLOR[g] || '#555'}"></i>${esc(GROUPS[g] || g)}</span>`).join('') + (EX.routes ? '<span><i style="background:#2f7d4f;border-radius:2px;height:4px"></i>Route</span>' : '');
+  $('ex-leg').innerHTML = [...groups].filter(Boolean).map((g) => `<span><i style="background:${GROUP_COLOR[g] || '#555'}"></i>${esc(GROUPS[g] || g)}</span>`).join('') + (EX.routes ? '<span><i style="background:#2b5d8c;border-radius:2px;height:4px"></i>Route</span>' : '');
   if (pts.length) exMap.m.fit(pts, { pad: 24, minKm: 8 });
   else exMap.m.fit('region');
 }
@@ -1865,12 +1865,12 @@ function drawRange(s, ext, pub) {
   const world = spPage.range === 'world', pack = PACK();
   const m = HWMap.create(el, { label: `Where ${s.common} occurs` }); spPage.map = { m };
   const still = () => spPage.map?.m === m && $('sp-map') === el;
-  const GBIF_C = '#e07b1a', HW_C = '#9c3b14', MY_C = '#1b7a4b';
+  const GBIF_C = '#e07b1a', HW_C = '#9c3b14', MY_C = '#2b5d8c';
   let shaded = false, sum = '', codes = new Set(), outN = 0;
   const OUT_C = '#9aa3a8';
   const paintLeg = () => {
     if (!still()) return;
-    leg.innerHTML = (shaded ? '<span><i style="background:rgba(10,123,101,.28)"></i>On the checklist</span>' : '')
+    leg.innerHTML = (shaded ? '<span><i style="background:rgba(43,93,140,.28)"></i>On the checklist</span>' : '')
       + (ext.gbif ? `<span><i style="background:${GBIF_C}"></i>GBIF records</span>` : '')
       + (outN ? `<span><i style="background:#fff;box-shadow:inset 0 0 0 2px ${OUT_C}"></i>GBIF, outside the checklist range (${outN})</span>` : '')
       + (world ? '' : `<span><i style="background:${HW_C}"></i>HerpWatch records</span><span><i style="background:${MY_C}"></i>Yours</span>`)

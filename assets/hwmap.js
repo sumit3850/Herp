@@ -152,12 +152,12 @@
   // ───────────────────────── styles ─────────────────────────
   const CSS = `
 .hwmap{position:relative;overflow:hidden;background:var(--hwm-sea);border-radius:inherit;user-select:none;-webkit-user-select:none;-webkit-tap-highlight-color:transparent;
-  --hwm-sea:#e8eff2;--hwm-land:#fbfcfb;--hwm-coast:#6d8089;--hwm-inner:#cdd7db;--hwm-hl:rgba(10,123,101,.17);--hwm-hl-line:#0a7b65;--hwm-label:#56666e;--hwm-halo:#fbfcfb;
-  --hwm-btn:#fff;--hwm-btn-ink:#33444c;--hwm-tip:#fff;--hwm-tip-ink:#0f1c22;--hwm-me:#1a73e8;--hwm-mk:#c2352b;--hwm-track:#0a7b65}
-@media (prefers-color-scheme:dark){:root:not([data-theme="light"]):not(.nightred) .hwmap{--hwm-sea:#0e171b;--hwm-land:#1a252a;--hwm-coast:#80949c;--hwm-inner:#2e3c43;--hwm-hl:rgba(60,198,162,.22);--hwm-hl-line:#3cc6a2;
-  --hwm-label:#9fb0b6;--hwm-halo:#1a252a;--hwm-btn:#1d272c;--hwm-btn-ink:#e8eef0;--hwm-tip:#1d272c;--hwm-tip-ink:#e8eef0;--hwm-me:#5aa2ff;--hwm-mk:#ff7a6b;--hwm-track:#3cc6a2}}
-:root[data-theme="dark"]:not(.nightred) .hwmap{--hwm-sea:#0e171b;--hwm-land:#1a252a;--hwm-coast:#80949c;--hwm-inner:#2e3c43;--hwm-hl:rgba(60,198,162,.22);--hwm-hl-line:#3cc6a2;
-  --hwm-label:#9fb0b6;--hwm-halo:#1a252a;--hwm-btn:#1d272c;--hwm-btn-ink:#e8eef0;--hwm-tip:#1d272c;--hwm-tip-ink:#e8eef0;--hwm-me:#5aa2ff;--hwm-mk:#ff7a6b;--hwm-track:#3cc6a2}
+  --hwm-sea:#eaeff4;--hwm-land:#fdfdfe;--hwm-coast:#6d8089;--hwm-inner:#cdd7db;--hwm-hl:rgba(43,93,140,.17);--hwm-hl-line:#2b5d8c;--hwm-label:#56666e;--hwm-halo:#fbfcfb;
+  --hwm-btn:#fff;--hwm-btn-ink:#33444c;--hwm-tip:#fff;--hwm-tip-ink:#1b2430;--hwm-me:#1a73e8;--hwm-mk:#c2352b;--hwm-track:#2b5d8c}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]):not(.nightred) .hwmap{--hwm-sea:#0e171b;--hwm-land:#1a252a;--hwm-coast:#80949c;--hwm-inner:#2e3c43;--hwm-hl:rgba(127,178,229,.22);--hwm-hl-line:#7fb2e5;
+  --hwm-label:#9fb0b6;--hwm-halo:#1a252a;--hwm-btn:#1d272c;--hwm-btn-ink:#e8eef0;--hwm-tip:#1d272c;--hwm-tip-ink:#e8eef0;--hwm-me:#5aa2ff;--hwm-mk:#ff7a6b;--hwm-track:#7fb2e5}}
+:root[data-theme="dark"]:not(.nightred) .hwmap{--hwm-sea:#0e171b;--hwm-land:#1a252a;--hwm-coast:#80949c;--hwm-inner:#2e3c43;--hwm-hl:rgba(127,178,229,.22);--hwm-hl-line:#7fb2e5;
+  --hwm-label:#9fb0b6;--hwm-halo:#1a252a;--hwm-btn:#1d272c;--hwm-btn-ink:#e8eef0;--hwm-tip:#1d272c;--hwm-tip-ink:#e8eef0;--hwm-me:#5aa2ff;--hwm-mk:#ff7a6b;--hwm-track:#7fb2e5}
 :root.nightred .hwmap{--hwm-sea:#000;--hwm-land:#0b0000;--hwm-coast:#b8322a;--hwm-inner:#3a0a06;--hwm-hl:rgba(255,77,61,.16);--hwm-hl-line:#ff4d3d;--hwm-label:#b8322a;--hwm-halo:#000;
   --hwm-btn:#140000;--hwm-btn-ink:#ff4d3d;--hwm-tip:#140000;--hwm-tip-ink:#ff4d3d;--hwm-me:#ff4d3d;--hwm-mk:#ff4d3d;--hwm-track:#ff4d3d}
 :root.nightred .hwmap .hwm-pts,:root.nightred .hwmap .hwm-lines,:root.nightred .hwm-tip img{filter:grayscale(1) sepia(1) saturate(5) hue-rotate(-40deg) brightness(.75)}

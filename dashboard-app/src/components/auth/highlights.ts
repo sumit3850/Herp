@@ -10,7 +10,7 @@ const tile = (icon: keyof typeof ICONS, bg: string, fg: string) =>
   encodeURIComponent(`<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'><rect width='64' height='64' rx='16' fill='${bg}'/><g transform='translate(18 18) scale(1.17)' fill='none' stroke='${fg}' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'>${ICONS[icon]}</g></svg>`);
 
 export const HIGHLIGHTS: Testimonial[] = [
-  { avatarSrc: tile("clipboard-list", "#e3efe6", "#1f5b3c"), name: "eBird-style checklists", handle: "Timed · GPS tracked · offline", text: "Every submission lands here for review within seconds of syncing." },
+  { avatarSrc: tile("clipboard-list", "#e7eef6", "#1b2430"), name: "eBird-style checklists", handle: "Timed · GPS tracked · offline", text: "Every submission lands here for review within seconds of syncing." },
   { avatarSrc: tile("route", "#fde4e4", "#9b2c2c"), name: "Road-kill transects", handle: "Tracks + carcass points", text: "Kills per 100 km, by road, species and season." },
   { avatarSrc: tile("list-checks", "#fbf0d6", "#8a5a0b"), name: "Core checklists", handle: "Per state & region", text: "Curate what occurs where. It drives the app, the paywall and the review flags." },
 ];

@@ -3,7 +3,7 @@
 :root{
   --ink:#16231c;--ink-soft:#56685d;--muted:#8a998f;
   --paper:#f3f1ea;--surface:#ffffff;--surface-2:#f8f7f2;--line:#e3e0d5;--line-soft:#eeece4;
-  --forest:#1f5b3c;--forest-2:#2f7d4f;--forest-soft:#e3efe6;
+  --forest:#1b2430;--forest-2:#2b5d8c;--forest-soft:#e7eef6;
   --amber:#c98a16;--amber-soft:#fbf0d6;--red:#c53030;--red-soft:#fde4e4;--blue:#2b6cb0;--blue-soft:#e4eefa;
   --shadow:0 1px 2px rgba(20,40,28,.05),0 8px 24px -12px rgba(20,40,28,.18);
   --r:14px;--r-sm:10px;
@@ -78,7 +78,7 @@ table.t td{padding:8px 10px;border-bottom:1px solid var(--line-soft);vertical-al
 .gdot{display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--pc,#888);flex-shrink:0;vertical-align:1px}
 .chip .gdot{margin-right:6px}
 /* specimen-label monogram used until a species has a licensed photo */
-.mono-thumb{width:100%;height:100%;display:flex;flex-direction:column;justify-content:space-between;padding:7px 8px;background:color-mix(in srgb,var(--pc,#2f7d4f) 9%,var(--surface));border-left:3px solid var(--pc,#2f7d4f);color:var(--ink)}
+.mono-thumb{width:100%;height:100%;display:flex;flex-direction:column;justify-content:space-between;padding:7px 8px;background:color-mix(in srgb,var(--pc,#2b5d8c) 9%,var(--surface));border-left:3px solid var(--pc,#2b5d8c);color:var(--ink)}
 .mono-thumb b{font-size:21px;font-weight:600;letter-spacing:-.03em;font-style:italic;line-height:1;font-family:var(--font)}
 .mono-thumb small{font-size:9.5px;letter-spacing:.06em;text-transform:uppercase;color:var(--ink-soft);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .mono-hero{height:200px;border-radius:12px;border-left-width:4px;padding:18px 20px}

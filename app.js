@@ -1102,10 +1102,9 @@ function chooseLocation() {
     <input id="lc-name" style="margin-top:8px" placeholder="Place name" value="${esc(s.location_name || '')}">
     <div class="row" style="gap:8px;margin-top:8px"><button class="btn btn-ghost grow" id="lc-gps">${I('crosshair')} Use GPS</button><button class="btn btn-primary grow" id="lc-ok">Save</button></div>`);
   let pick = s.lat != null ? [s.lat, s.lng] : null;
-  const mm = drawMap('locmap', [], pick ? [{ lat: pick[0], lng: pick[1], label: 'Session' }] : []);
-  let mk = null;
-  if (mm.m) mm.m.on('click', (e) => { pick = [+e.latlng.lat.toFixed(6), +e.latlng.lng.toFixed(6)]; mk ? mk.setLatLng(pick) : (mk = L.marker(pick).addTo(mm.m)); mm.layer.clearLayers(); });
-  $('lc-gps').onclick = async () => { const f = await Geo.once(0); if (!f) return toast('No GPS fix'); pick = [+f.lat.toFixed(6), +f.lng.toFixed(6)]; if (mm.m) { mk ? mk.setLatLng(pick) : (mk = L.marker(pick).addTo(mm.m)); mm.m.setView(pick, 15); } };
+  const mm = drawMap('locmap', [], pick ? [{ lat: pick[0], lng: pick[1], label: 'Session' }] : [], { region: s.state_code || undefined, minKm: 30, label: 'Tap to choose the location' });
+  if (mm.m) { if (pick) { mm.layer.clearLayers(); mm.m.setMarker(pick[0], pick[1]); } mm.m.pick((la, ln) => { pick = [la, ln]; }); }
+  $('lc-gps').onclick = async () => { const f = await Geo.once(0); if (!f) return toast('No GPS fix'); pick = [+f.lat.toFixed(6), +f.lng.toFixed(6)]; if (mm.m) { mm.m.setMarker(pick[0], pick[1]); mm.m.setMe(f.lat, f.lng, f.acc); mm.m.setView(pick[0], pick[1], 4); } };
   $('lc-ok').onclick = async () => {
     const x = SES();
     if (pick) { Object.assign(x, { lat: pick[0], lng: pick[1] }, await placeOf({ lat: pick[0], lng: pick[1] })); }
@@ -1566,8 +1565,7 @@ function renderExMap() {
   bind('ex-sp', 'species'); bind('ex-fam', 'family'); bind('ex-st', 'status'); bind('ex-from', 'from'); bind('ex-to', 'to');
   bind('ex-mine', 'mine', 'onchange', (e) => e.target.checked); bind('ex-routes', 'routes', 'onchange', (e) => e.target.checked);
   if (exMap) { try { exMap.m.remove(); } catch {} }
-  exMap = drawMap('exmap', [], []);
-  if (exMap.m) { exMap.obs = L.layerGroup().addTo(exMap.m); exMap.routes = L.layerGroup().addTo(exMap.m); }
+  exMap = drawMap('exmap', [], [], { region: S.region || PACK(), label: 'Records on the map' });
   paintExMap();
 }
 let exReq = 0;
@@ -1578,9 +1576,9 @@ async function paintExMap() {
   try { pub = await api.publicObservations({ species: EX.species, family: EX.family, from: EX.from, to: EX.to, region: S.region, status: EX.status, limit: 3000 }); }
   catch (e) { if (!HW.isNetError(e)) toast(e.message); }
   if (my !== exReq || !exMap?.m) return;
-  exMap.obs.clearLayers(); exMap.routes.clearLayers();
-  const pts = [], groups = new Set();
-  const add = (lat, lng, color, html) => { pts.push([lat, lng]); L.circleMarker([lat, lng], { radius: 6, color: '#fff', weight: 1.5, fillColor: color, fillOpacity: 0.95 }).bindPopup(html).addTo(exMap.obs); };
+  exMap.m.clear();
+  const pts = [], groups = new Set(), dots = [];
+  const add = (lat, lng, color, html) => { pts.push([lat, lng]); dots.push({ lat, lng, color, html }); };
   const pubIds = new Set();
   for (const p of pub) {
     pubIds.add(p.id); groups.add(p.taxon_group);
@@ -1599,32 +1597,39 @@ async function paintExMap() {
     for (const s of allMySessions()) {
       const pend = outbox().find((x) => x.kind === 'session' && x.id === s.id);
       const tr = pend?.session.track || s.track || [];
-      if (tr.length > 1) L.polyline(tr, { color: '#0a7b65', weight: 3, opacity: 0.8 }).bindPopup(`${esc(s.title || SURVEY_TYPES[s.survey_type])}<br>${fmtDT(s.started_at)} · ${(+s.distance_km || 0).toFixed(2)} km`).addTo(exMap.routes);
+      if (tr.length > 1) exMap.m.line('route-' + s.id, tr, { color: '#0a7b65', width: 3, opacity: 0.8, label: `${esc(s.title || SURVEY_TYPES[s.survey_type])}<br>${fmtDT(s.started_at)} · ${(+s.distance_km || 0).toFixed(2)} km` });
     }
-    const live = SES(); if (live?.track.length > 1) L.polyline(live.track, { color: '#c53030', weight: 3, dashArray: '6 6' }).bindPopup('Session in progress').addTo(exMap.routes);
+    const live = SES(); if (live?.track.length > 1) exMap.m.line('live', live.track, { color: '#c53030', width: 3, dash: '6 6', label: 'Session in progress' });
   }
+  exMap.m.points('obs', dots, { r: 6 });
   $('ex-n').textContent = `${pts.length} records`;
   $('ex-leg').innerHTML = [...groups].filter(Boolean).map((g) => `<span><i style="background:${GROUP_COLOR[g] || '#555'}"></i>${esc(GROUPS[g] || g)}</span>`).join('') + (EX.routes ? '<span><i style="background:#2f7d4f;border-radius:2px;height:4px"></i>Route</span>' : '');
-  if (pts.length) exMap.m.fitBounds(pts, { padding: [24, 24], maxZoom: 13 });
-  else { const r = regionOf(S.region); exMap.m.setView(r?.lat != null ? [+r.lat, +r.lng] : [22.5, 79], r?.kind === 'country' ? 4 : r?.kind === 'island' ? 10 : 7); }
+  if (pts.length) exMap.m.fit(pts, { pad: 24, minKm: 8 });
+  else exMap.m.fit('region');
 }
 
+/** vector map (assets/hwmap.js): the outline of the area, a track and points. Returns { m, line, layer, me, panned };
+ *  line.setLatLngs / layer.clearLayers / me.setLatLng keep the older call sites (recording screen) working. */
 function drawMap(elId, track, pts, opts = {}) {
   const el = $(elId);
-  if (!window.L) { if (el) el.innerHTML = '<div class="empty small">Map unavailable offline. GPS is still recorded.</div>'; return {}; }
-  const m = L.map(elId, { zoomControl: true, attributionControl: true, zoomAnimation: false, markerZoomAnimation: false });
-  const osm = L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '© OpenStreetMap' }).addTo(m);
-  const sat = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', { maxZoom: 19, attribution: 'Esri' });
-  L.control.layers({ Map: osm, Satellite: sat }).addTo(m);
-  const line = L.polyline(track || [], { color: '#0a7b65', weight: 4 }).addTo(m);
-  const layer = L.layerGroup().addTo(m);
-  (pts || []).forEach((p) => L.circleMarker([p.lat, p.lng], { radius: 7, color: '#fff', weight: 2, fillColor: p.color || '#c53030', fillOpacity: 1 }).bindPopup(esc(p.label || '')).addTo(layer));
+  if (!el) return {};
+  if (!window.HWMap) { el.innerHTML = '<div class="empty small">Map unavailable. GPS is still recorded.</div>'; return {}; }
+  const m = HWMap.create(el, { label: opts.label || 'Map' });
   const all = [...(track || []), ...(pts || []).map((p) => [p.lat, p.lng])];
   if (opts.me) all.push([opts.me.lat, opts.me.lng]);
-  if (all.length > 1) m.fitBounds(all, { padding: [20, 20], maxZoom: 17 }); else if (all.length) m.setView(all[0], 16);
-  else { const r = regionOf(S.region); m.setView(r?.lat != null ? [+r.lat, +r.lng] : [22.5, 79], 6); }
-  const out = { m, line, layer, panned: false };
-  m.on('dragstart', () => (out.panned = true));
+  const first = all.find((q) => q[0] != null);
+  let code = opts.region;
+  if (!code && first) { try { code = U.locateRegions(S.regions, +first[0], +first[1]).state; } catch {} }
+  m.setRegion(code || (S.region && S.region !== 'IN' ? S.region : PACK()));
+  const out = { m, panned: false };
+  out.line = { setLatLngs: (t) => m.line('track', t || [], { width: 4 }) };
+  out.line.setLatLngs(track);
+  m.points('pts', (pts || []).map((p) => ({ lat: p.lat, lng: p.lng, color: p.color || '#c53030', label: p.label || '' })), { r: 6 });
+  out.layer = { clearLayers: () => m.points('pts', []) };
+  out.me = { setLatLng: (ll) => m.setMe(Array.isArray(ll) ? ll[0] : ll.lat, Array.isArray(ll) ? ll[1] : ll.lng) };
+  if (opts.me) m.setMe(opts.me.lat, opts.me.lng, opts.me.acc);
+  if (all.length) m.fit(all, { pad: 24, minKm: opts.minKm || 0.6 });
+  m.on('pan', () => (out.panned = true));
   return out;
 }
 
@@ -1681,7 +1686,7 @@ async function extFull(sci) {
   const tp = taxon?.results?.[0]?.taxon_photos || [];
   const full = { ...base, full: true,
     photos: tp.slice(0, 8).map((x) => ({ url: (x.photo.medium_url || x.photo.url || '').replace('/square.', '/medium.'), att: x.photo.attribution || '' })).filter((p) => p.url),
-    gbif: gbif?.usageKey && gbif.matchType !== 'NONE' ? gbif.usageKey : null,
+    gbif: gbif?.usageKey && !['NONE', 'HIGHERRANK'].includes(gbif.matchType) ? gbif.speciesKey || (gbif.status === 'SYNONYM' ? gbif.acceptedUsageKey : gbif.usageKey) : null,
     inatObs: taxon?.results?.[0]?.observations_count || null };
   try { U.lsSet(extKey(sci), full); } catch {}
   EXT.mem[extKey(sci)] = full;
@@ -1759,7 +1764,7 @@ async function renderSpeciesPage() {
         <div class="season">${months.map((n, i) => `<div title="${n} record(s)"><i style="height:${n ? Math.max(8, (n / mx) * 56) : 3}px" class="${n ? 'on' : ''}"></i><small>${MONTHS[i]}</small></div>`).join('')}</div>
         <p class="tiny muted">Records by month: ${(pub || []).length + mine.length} on HerpWatch</p>` : ''}
         <h2 class="sp-h">Where it occurs</h2>
-        <div class="seg3" id="sp-rt"><button data-r="an" class="${spPage.range !== 'world' ? 'on' : ''}">Andaman & Nicobar</button><button data-r="world" class="${spPage.range === 'world' ? 'on' : ''}">World</button></div>
+        <div class="seg3" id="sp-rt"><button data-r="an" class="${spPage.range !== 'world' ? 'on' : ''}">${esc(PACK() === 'IN-AN' ? 'Andaman & Nicobar' : packName())}</button><button data-r="world" class="${spPage.range === 'world' ? 'on' : ''}">World</button></div>
         <div id="sp-map" class="minimap" style="height:320px"></div>
         <div class="legend" id="sp-leg"></div>
         ${f?.distribution || s.distribution ? `<div class="kv"><h4>Distribution</h4><p>${esc(f?.distribution || s.distribution)}</p></div>` : ''}
@@ -1796,31 +1801,52 @@ async function renderSpeciesPage() {
   }
   await Promise.all(jobs);
 }
-/** Range map: Andaman & Nicobar (checklists + records) or the world (GBIF occurrence density) */
+/** Range map on the pack's outline (islands/districts where the pack lists it shaded, checked GBIF records,
+ *  HerpWatch records, yours) or the world (checked GBIF records). GBIF records are verified in assets/gbif.js. */
 function drawRange(s, ext, pub) {
   if (spPage.map) { try { spPage.map.m.remove(); } catch {} spPage.map = null; }
-  const m = drawMap('sp-map', [], []); spPage.map = m;
-  if (!m.m) return;
-  const leg = $('sp-leg');
-  if (spPage.range === 'world') {
-    if (ext.gbif) {
-      L.tileLayer(`https://api.gbif.org/v2/map/occurrence/density/{z}/{x}/{y}@1x.png?taxonKey=${ext.gbif}&bin=hex&hexPerTile=40&style=orange.marker`, { attribution: 'Occurrences © GBIF.org', opacity: 0.9 }).addTo(m.m);
-      leg.innerHTML = `<span><i style="background:#f97316"></i>Where it has been recorded (GBIF occurrence records)</span>`;
-    } else leg.innerHTML = navigator.onLine ? '<span>Looking up world records…</span>' : '<span>Connect once to load the world map.</span>';
-    m.m.setView([12, 95], 3);
-    return;
-  }
-  const rad = { state: 120000, ut: 60000, district: 30000, island: 9000, region: 40000, protected_area: 8000 };
-  const pts = [[13.6, 92.2], [6.7, 93.9]];   // the island chain
-  for (const code of s.regions || []) {
-    const r = regionOf(code); if (!r || r.lat == null || !rad[r.kind] || !code.startsWith('IN-AN')) continue;
-    L.circle([+r.lat, +r.lng], { radius: rad[r.kind], color: '#0b77d4', weight: 1, fillColor: '#0b77d4', fillOpacity: 0.18 }).bindPopup(esc(r.name)).addTo(m.layer);
-  }
-  if (ext.gbif) L.tileLayer(`https://api.gbif.org/v2/map/occurrence/density/{z}/{x}/{y}@1x.png?taxonKey=${ext.gbif}&bin=hex&hexPerTile=60&style=orange.marker`, { attribution: 'GBIF.org', opacity: 0.75 }).addTo(m.m);
-  for (const o of pub || []) L.circleMarker([o.lat, o.lng], { radius: 4, color: '#fff', weight: 1, fillColor: '#9c3b14', fillOpacity: 0.95 }).bindPopup(`${fmtDate(o.observed_at)}${o.location_name ? ' · ' + esc(o.location_name) : ''}`).addTo(m.layer);
-  for (const o of allMyObs().filter((x) => x.species_id === s.id && x.lat != null)) L.circleMarker([o.lat, o.lng], { radius: 5, color: '#fff', weight: 1.5, fillColor: '#1b7a4b', fillOpacity: 1 }).bindPopup('Your record · ' + fmtObsDate(o)).addTo(m.layer);
-  m.m.fitBounds(pts, { padding: [10, 10] });
-  leg.innerHTML = `<span><i style="background:#0b77d4;opacity:.5"></i>On the checklist</span>${ext.gbif ? '<span><i style="background:#f97316"></i>GBIF records</span>' : ''}<span><i style="background:#9c3b14"></i>HerpWatch records</span><span><i style="background:#1b7a4b"></i>Yours</span>`;
+  const el = $('sp-map'), leg = $('sp-leg');
+  if (!el) return;
+  if (!window.HWMap) { el.innerHTML = '<div class="empty small">Map unavailable.</div>'; return; }
+  const world = spPage.range === 'world', pack = PACK();
+  const m = HWMap.create(el, { label: `Where ${s.common} occurs` }); spPage.map = { m };
+  const still = () => spPage.map?.m === m && $('sp-map') === el;
+  const GBIF_C = '#e07b1a', HW_C = '#9c3b14', MY_C = '#1b7a4b';
+  let shaded = false, sum = '';
+  const paintLeg = () => {
+    if (!still()) return;
+    leg.innerHTML = (shaded ? '<span><i style="background:rgba(10,123,101,.28)"></i>On the checklist</span>' : '')
+      + (ext.gbif ? `<span><i style="background:${GBIF_C}"></i>GBIF records</span>` : '')
+      + (world ? '' : `<span><i style="background:${HW_C}"></i>HerpWatch records</span><span><i style="background:${MY_C}"></i>Yours</span>`)
+      + (sum ? `<div class="tiny muted" style="flex-basis:100%">${esc(sum)}</div>` : '');
+  };
+  m.points('gbif', [], { r: 4.5 });   // first, so HerpWatch and own records sit on top
+  m.setRegion(world ? 'world' : pack).then((reg) => {
+    if (!still()) return;
+    if (!world) {
+      const P = window.HW_PACKDATA?.[pack], ps = P?.species.find((x) => x.id === s.id || x.sci === s.sci);
+      const subs = P?.subpacks || { 'IN-AN': { 'IN-AN-SA': ['Andaman', 'Andaman & Nicobar'], 'IN-AN-NM': ['Andaman', 'Andaman & Nicobar'], 'IN-AN-NI': ['Nicobar', 'Andaman & Nicobar'] } }[pack];   // as in data/packs/IN-AN.json (packs.js leaves subpacks out)
+      const codes = new Set([...Object.entries(subs || {}).filter(([, names]) => ps?.range && names.includes(ps.range)).map(([c]) => c),
+        ...(s.regions || []).filter((c) => c.startsWith(pack + '-'))]);
+      if (codes.size) { m.highlight(codes); shaded = true; }
+      m.points('hw', (pub || []).map((o) => ({ lat: o.lat, lng: o.lng, color: HW_C, label: `${fmtDate(o.observed_at)}${o.location_name ? ' · ' + o.location_name : ''}` })), { r: 4.5 });
+      m.points('mine', allMyObs().filter((x) => x.species_id === s.id && x.lat != null).map((o) => ({ lat: o.lat, lng: o.lng, color: MY_C, label: 'Your record · ' + fmtObsDate(o) })), { r: 5.5 });
+    }
+    if (!ext.gbif) { sum = navigator.onLine ? '' : 'Connect once to check GBIF records.'; paintLeg(); return; }
+    if (!reg || !window.HWGbif) { paintLeg(); return; }
+    sum = 'Checking GBIF records…'; paintLeg();
+    HWGbif.forSpecies({ key: ext.gbif, region: reg, sci: s.sci, family: s.family }).then((r) => {
+      if (!still()) return;
+      const basis = { HUMAN_OBSERVATION: 'Observation', PRESERVED_SPECIMEN: 'Museum specimen', MATERIAL_SAMPLE: 'Sample', MATERIAL_CITATION: 'Published record', MACHINE_OBSERVATION: 'Machine observation', OCCURRENCE: 'Record', OBSERVATION: 'Observation' };
+      m.points('gbif', r.kept.map((k) => ({ lat: k.lat, lng: k.lng, color: GBIF_C,
+        html: `<b>GBIF record</b><br>${k.year || 'Year not given'} · ${esc(basis[k.basis] || k.basis || '')}${k.dataset ? `<br><span style="opacity:.75">${esc(String(k.dataset).slice(0, 80))}</span>` : ''}<br><a href="https://www.gbif.org/occurrence/${encodeURIComponent(k.id)}" target="_blank" rel="noopener">View on GBIF</a>` })), { r: 4.5 });
+      m.setCredit(r.credit);
+      if (world && r.kept.length) m.fit(r.kept, { pad: 28, minKm: 2500 });
+      sum = world ? r.summary.replace('GBIF records checked', 'GBIF records worldwide checked') : r.summary;
+      paintLeg();
+    }).catch(() => { sum = 'GBIF records could not be loaded (offline?).'; paintLeg(); });
+  });
+  paintLeg();
 }
 
 // ── store (pick only the packs you want) ──

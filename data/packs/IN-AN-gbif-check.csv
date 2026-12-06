@@ -1,0 +1,120 @@
+sci,common,family,range,tag,gbifKey,gbifName,matchType,status,note,total_in_hull,kept,removed,outside,taxon,basis_removed,uncertain,issue,years,kept_basis
+Blythophryne beryet,Andaman Bush Toad,Bufonidae,Andaman,A,10795599,Blythophryne beryet,EXACT,ACCEPTED,,6,6,0,0,0,0,0,0,2015–2025,human observation 6
+Duttaphrynus melanostictus,Asian Common Toad,Bufonidae,Andaman & Nicobar,I,2422538,Duttaphrynus melanostictus,EXACT,ACCEPTED,,64,59,5,0,0,0,5,0,1901–2026,"human observation 51, material citation 1, preserved specimen 7"
+Fejervarya limnocharis,Common Grass Frog,Dicroglossidae,Nicobar,,2430396,Fejervarya limnocharis,EXACT,ACCEPTED,,0,0,0,0,0,0,0,0,,
+Fejervarya moodiei,Mangrove Frog,Dicroglossidae,Andaman,,2430424,Fejervarya moodiei,EXACT,ACCEPTED,,5,4,1,0,0,0,1,0,2006–2023,human observation 4
+Hoplobatrachus tigerinus,Indian Bullfrog,Dicroglossidae,Andaman,I,2430380,Hoplobatrachus tigerinus,EXACT,ACCEPTED,,35,26,9,0,0,0,9,0,2012–2026,human observation 26
+Limnonectes hascheanus,Hasche's Frog,Dicroglossidae,Andaman,?,2430454,Limnonectes hascheanus,EXACT,ACCEPTED,,1,0,1,1,0,0,0,0,,
+Limnonectes shompenorum,Shompen Frog,Dicroglossidae,Nicobar,N,2430480,Limnonectes shompenorum,EXACT,ACCEPTED,,10,6,4,1,0,0,3,0,2008–2026,human observation 6
+Minervarya agricola,Agricultural Cricket Frog,Dicroglossidae,Andaman,,10849155,Minervarya agricola,EXACT,ACCEPTED,,0,0,0,0,0,0,0,0,,
+Minervarya andamanensis,Andaman Frog,Dicroglossidae,Andaman,A,10688233,Minervarya andamanensis,EXACT,ACCEPTED,,12,12,0,0,0,0,0,0,1974–2023,"human observation 10, preserved specimen 2"
+Minervarya charlesdarwini,Charles Darwin's Frog,Dicroglossidae,Andaman,A,2430443,Ingerana charlesdarwini,EXACT,SYNONYM,GBIF treats it as a synonym of Ingerana charlesdarwini; accepted name Ingerana charlesdarwini,7,6,1,0,0,0,1,0,2003–2012,"human observation 5, material citation 1"
+Minervarya nicobariensis,Nicobar Cricket Frog,Dicroglossidae,Nicobar,N,10762560,Minervarya nicobariensis,EXACT,ACCEPTED,,2,1,1,1,0,0,0,0,1901–1901,preserved specimen 1
+Kaloula ghoshi,Andaman Balloon Frog,Microhylidae,Andaman,A,10824099,Kaloula ghoshi,EXACT,ACCEPTED,,5,3,2,0,0,0,2,0,2010–2025,"human observation 2, material citation 1"
+Microhyla chakrapanii,Chakrapani's Narrow-mouthed Frog,Microhylidae,Andaman,A,2422093,Microhyla chakrapanii,EXACT,ACCEPTED,,13,8,5,0,0,0,5,0,2010–2023,"human observation 6, material citation 1, occurrence 1"
+Micryletta inornata,Burmese Chorus Frog,Microhylidae,Andaman,?,2421622,Micryletta inornata,EXACT,ACCEPTED,,1,0,1,1,0,0,0,0,,
+Microhyla nakkavaram,Nicobar Narrow-mouthed Frog,Microhylidae,Nicobar,N,12179883,Microhyla nakkavaram,EXACT,ACCEPTED,,4,2,2,0,0,0,2,0,2020–2025,human observation 2
+Hylarana chozhai,Chola Copper-cheeked Frog,Ranidae,Nicobar,N,,,NONE,,no match on GBIF,0,0,0,0,0,0,0,0,,
+Hylarana erythraea,Green Paddy Frog,Ranidae,Nicobar,,2426893,Hylarana erythraea,EXACT,ACCEPTED,,9,8,1,1,0,0,0,0,2008–2025,human observation 8
+Hylarana nicobariensis,Nicobar Frog,Ranidae,Nicobar,,10782410,Amnirana nicobariensis,EXACT,SYNONYM,GBIF treats it as a synonym of Amnirana nicobariensis; accepted name Amnirana nicobariensis,5,4,1,0,0,0,1,0,2003–2026,human observation 4
+Polypedates insularis,Nicobar Tree Frog,Rhacophoridae,Nicobar,N,2423775,Polypedates insularis,EXACT,ACCEPTED,,8,3,5,0,0,0,5,0,2003–2020,human observation 3
+Feihyla vittata,Striped Bubble-nest Frog,Rhacophoridae,Andaman,,10747786,Feihyla vittata,EXACT,ACCEPTED,,1,1,0,0,0,0,0,0,2021–2021,human observation 1
+Caretta caretta,Loggerhead Sea Turtle,Cheloniidae,Andaman & Nicobar,?,8894817,Caretta caretta,EXACT,ACCEPTED,,0,0,0,0,0,0,0,0,,
+Chelonia mydas,Green Sea Turtle,Cheloniidae,Andaman & Nicobar,M,2442225,Chelonia mydas,EXACT,ACCEPTED,,12,2,10,0,0,0,10,0,2012–2013,human observation 2
+Eretmochelys imbricata,Hawksbill Sea Turtle,Cheloniidae,Andaman & Nicobar,M,8841716,Eretmochelys imbricata,EXACT,ACCEPTED,,8,1,7,1,0,0,6,0,2004–2004,human observation 1
+Lepidochelys olivacea,Olive Ridley Sea Turtle,Cheloniidae,Andaman & Nicobar,M,2442153,Lepidochelys olivacea,EXACT,ACCEPTED,,6,0,6,0,0,0,6,0,,
+Dermochelys coriacea,Leatherback Sea Turtle,Dermochelyidae,Andaman & Nicobar,M,9789983,Dermochelys coriacea,EXACT,ACCEPTED,,3,1,2,0,0,0,2,0,2018–2018,human observation 1
+Cuora amboinensis,Nicobar Box Turtle (amboinensis complex),Geoemydidae,Nicobar,?,2443521,Cuora amboinensis,EXACT,ACCEPTED,,3,2,1,1,0,0,0,0,2013–2014,human observation 2
+Lissemys punctata,Indian Flapshell Turtle,Trionychidae,Andaman,I,2442758,Lissemys punctata,EXACT,ACCEPTED,,3,2,1,1,0,0,0,0,,occurrence 2
+Crocodylus porosus,Saltwater Crocodile,Crocodylidae,Andaman & Nicobar,,2441333,Crocodylus porosus,EXACT,ACCEPTED,,9,9,0,0,0,0,0,0,2013–2024,human observation 9
+Bronchocela danieli,Daniel's Long-tailed Agama,Agamidae,Nicobar,N,2466842,Bronchocela danieli,EXACT,ACCEPTED,,12,9,3,0,0,0,3,0,2003–2026,"human observation 7, material citation 2"
+Bronchocela cyanopalpebra,Blue-eyelid Long-tailed Agama,Agamidae,Nicobar,N,12171747,Bronchocela cyanopalpebra,EXACT,ACCEPTED,,1,1,0,0,0,0,0,0,2017–2017,material citation 1
+Bronchocela nicobarica,Nicobar Long-tailed Agama,Agamidae,Nicobar,N,12242964,Bronchocela nicobarica,EXACT,ACCEPTED,,2,2,0,0,0,0,0,0,2017–2017,material citation 2
+Bronchocela rubrigularis,Red-throated Long-tailed Agama,Agamidae,Nicobar,N,7408916,Bronchocela rubrigularis,EXACT,ACCEPTED,,5,5,0,0,0,0,0,0,2008–2022,human observation 5
+Bronchocela cristatella,Green Crested Lizard,Agamidae,Nicobar,?,2466852,Bronchocela cristatella,EXACT,ACCEPTED,,2,2,0,0,0,0,0,0,1901–1901,preserved specimen 2
+Calotes versicolor,Oriental Garden Lizard,Agamidae,Andaman,I,9125207,Calotes versicolor,EXACT,ACCEPTED,,21,21,0,0,0,0,0,0,1974–2026,"human observation 19, preserved specimen 2"
+Coryphophylax brevicauda,Short-tailed Bay Island Forest Lizard,Agamidae,Andaman,A,8255797,Coryphophylax brevicauda,EXACT,ACCEPTED,,3,3,0,0,0,0,0,0,2023–2025,human observation 3
+Coryphophylax krishnani,Car Nicobar Forest Lizard,Agamidae,Nicobar,N,,,NONE,,no match on GBIF,0,0,0,0,0,0,0,0,,
+Coryphophylax maximiliani,Nicobar Forest Lizard,Agamidae,Nicobar,N,,,NONE,,no match on GBIF,0,0,0,0,0,0,0,0,,
+Coryphophylax subcristatus,Bay Island Forest Lizard,Agamidae,Andaman,A,2465388,Coryphophylax subcristatus,EXACT,ACCEPTED,,137,132,5,0,0,0,5,0,1901–2026,"human observation 75, material citation 1, preserved specimen 55, occurrence 1"
+Pseudocalotes andamanensis,Andaman Crestless Forest Lizard,Agamidae,Andaman & Nicobar,E,9541489,Pseudocalotes andamanensis,EXACT,ACCEPTED,,3,3,0,0,0,0,0,0,2011–2025,human observation 3
+Dibamus nicobaricum,Nicobar Blind Skink,Dibamidae,Nicobar,N,2451707,Dibamus nicobaricum,EXACT,ACCEPTED,,2,2,0,0,0,0,0,0,2013–2022,human observation 2
+Cnemaspis andersonii,Anderson's Rock Gecko,Gekkonidae,Andaman,A,6066651,Cnemaspis andersonii,EXACT,ACCEPTED,,2,2,0,0,0,0,0,0,2024–2026,human observation 2
+Cnemaspis nicobaricus,Nicobar Rock Gecko,Gekkonidae,Nicobar,N,11183899,Cnemaspis nicobaricus,EXACT,ACCEPTED,,0,0,0,0,0,0,0,0,,
+Cnemaspis wicksi,Wicks's Day Gecko,Gekkonidae,Andaman,A,6066628,Cnemaspis wicksi,EXACT,ACCEPTED,,0,0,0,0,0,0,0,0,,
+Cyrtodactylus adleri,Adler's Bent-toed Gecko,Gekkonidae,Nicobar,N,5960251,Cyrtodactylus adleri,EXACT,ACCEPTED,,7,5,2,0,0,0,2,0,2008–2025,human observation 5
+Cyrtodactylus camortensis,Camorta Bent-toed Gecko,Gekkonidae,Nicobar,N,11141041,Cyrtodactylus camortensis,EXACT,ACCEPTED,,0,0,0,0,0,0,0,0,,
+Cyrtodactylus nicobaricus,Car Nicobar Bent-toed Gecko,Gekkonidae,Nicobar,N,11210316,Cyrtodactylus nicobaricus,EXACT,ACCEPTED,,0,0,0,0,0,0,0,0,,
+Cyrtodactylus rubidus,Andaman Bent-toed Gecko,Gekkonidae,Andaman,A,5960197,Cyrtodactylus rubidus,EXACT,ACCEPTED,,45,34,11,1,0,0,10,0,2008–2026,"human observation 32, material citation 1, preserved specimen 1"
+Gehyra mutilata,Common Four-clawed Gecko,Gekkonidae,Andaman & Nicobar,I,2446249,Gehyra mutilata,EXACT,ACCEPTED,,5,5,0,0,0,0,0,0,2008–2026,"human observation 4, material citation 1"
+Gekko nicobarensis,Nicobar Gliding Gecko,Gekkonidae,Nicobar,N,11145516,Gekko nicobarensis,EXACT,ACCEPTED,,5,5,0,0,0,0,0,0,2008–2025,"human observation 2, material citation 3"
+Gekko stoliczkai,Stoliczka's Giant Gecko,Gekkonidae,Nicobar,N,11507958,Gekko stoliczkai,EXACT,ACCEPTED,,2,2,0,0,0,0,0,0,2018–2018,"human observation 1, material citation 1"
+Gekko verreauxi,Andaman Giant Gecko,Gekkonidae,Andaman,A,2447345,Gekko verreauxi,EXACT,ACCEPTED,,31,30,1,0,0,0,1,0,2009–2026,"human observation 25, material citation 5"
+Gekko kuhli,Kuhl's Flying Gecko,Gekkonidae,Nicobar,,11192822,Gekko kuhli,EXACT,ACCEPTED,,0,0,0,0,0,0,0,0,,
+Hemidactylus brookii,Brooke's House Gecko,Gekkonidae,Andaman,?,5960063,Hemidactylus brookii,EXACT,ACCEPTED,,1,1,0,0,0,0,0,0,2010–2010,material citation 1
+Hemidactylus frenatus,Asian House Gecko,Gekkonidae,Andaman & Nicobar,I,9537238,Hemidactylus frenatus,EXACT,ACCEPTED,,21,20,1,1,0,0,0,0,2010–2026,"human observation 19, material citation 1"
+Hemidactylus garnotii,Indo-Pacific Gecko,Gekkonidae,Andaman & Nicobar,,9066541,Hemidactylus garnotii,EXACT,ACCEPTED,,0,0,0,0,0,0,0,0,,
+Hemidactylus leschenaultii,Bark Gecko,Gekkonidae,Andaman,I,5960023,Hemidactylus leschenaultii,EXACT,ACCEPTED,,1,1,0,0,0,0,0,0,2026–2026,human observation 1
+Hemidactylus platyurus,Flat-tailed House Gecko,Gekkonidae,Andaman,,5816059,Hemidactylus platyurus,EXACT,ACCEPTED,,2,2,0,0,0,0,0,0,2010–2025,"human observation 1, material citation 1"
+Hemiphyllodactylus typus,Indo-Pacific Slender Gecko,Gekkonidae,Andaman & Nicobar,,2446913,Hemiphyllodactylus typus,EXACT,ACCEPTED,,7,7,0,0,0,0,0,0,2010–2026,"human observation 6, material citation 1"
+Lepidodactylus lugubris,Mourning Gecko,Gekkonidae,Andaman & Nicobar,,9164170,Lepidodactylus lugubris,EXACT,ACCEPTED,,6,6,0,0,0,0,0,0,2012–2026,human observation 6
+Phelsuma andamanensis,Andaman Day Gecko,Gekkonidae,Andaman,A,7761164,Phelsuma andamanensis,EXACT,ACCEPTED,,95,84,11,2,0,0,9,0,1972–2026,"human observation 81, material citation 1, preserved specimen 2"
+Dasia nicobarensis,Nicobar Tree Skink,Scincidae,Nicobar,N,5225564,Dasia nicobarensis,EXACT,ACCEPTED,,4,3,1,1,0,0,0,0,2013–2018,human observation 3
+Dasia olivacea,Olive Tree Skink,Scincidae,Nicobar,,5225573,Dasia olivacea,EXACT,ACCEPTED,,3,2,1,1,0,0,0,0,2012–2019,human observation 2
+Eutropis andamanensis,Andaman Grass Skink,Scincidae,Andaman,A,2460849,Eutropis andamanensis,EXACT,ACCEPTED,,24,19,5,1,0,0,4,0,2010–2026,"human observation 18, material citation 1"
+Eutropis dattaroyi,Datta-Roy's Sun Skink,Scincidae,Nicobar,N,11213619,Eutropis dattaroyi,EXACT,ACCEPTED,,0,0,0,0,0,0,0,0,,
+Eutropis multifasciata,Common Sun Skink,Scincidae,Andaman & Nicobar,,2460886,Eutropis multifasciata,EXACT,ACCEPTED,,18,18,0,0,0,0,0,0,1901–2026,"human observation 1, preserved specimen 17"
+Eutropis rugifera,Rough-scaled Sun Skink,Scincidae,Nicobar,,2460912,Eutropis rugifera,EXACT,ACCEPTED,,3,1,2,0,0,0,2,0,2012–2012,human observation 1
+Eutropis tytleri,Tytler's Sun Skink,Scincidae,Andaman,A,7990334,Eutropis tytleri,EXACT,ACCEPTED,,14,12,2,1,0,0,1,0,1969–2025,"human observation 7, material citation 1, preserved specimen 4"
+Eutropis rudis,Rough-scaled Sun Skink,Scincidae,Nicobar,,2460851,Eutropis rudis,EXACT,ACCEPTED,,0,0,0,0,0,0,0,0,,
+Lipinia macrotympanum,Nicobar Lipinia,Scincidae,Nicobar,N,2461241,Lipinia macrotympanum,EXACT,ACCEPTED,,1,0,1,0,0,0,1,0,,
+Sphenomorphus maculatus,Spotted Forest Skink,Scincidae,Andaman & Nicobar,,2464494,Sphenomorphus maculatus,EXACT,ACCEPTED,,14,11,3,1,0,0,2,0,1901–2021,"human observation 2, preserved specimen 9"
+Scincella macrotis,Nicobar Ground Skink,Scincidae,Nicobar,N,2461407,Scincella macrotis,EXACT,ACCEPTED,,0,0,0,0,0,0,0,0,,
+Subdoluseps bowringii,Bowring's Supple Skink,Scincidae,Andaman,,11168769,Subdoluseps bowringii,EXACT,ACCEPTED,,1,0,1,0,0,0,1,0,,
+Varanus salvator,Asian Water Monitor,Varanidae,Andaman & Nicobar,,2470685,Varanus salvator,EXACT,ACCEPTED,,61,55,6,1,0,0,5,0,1901–2026,"human observation 51, material citation 1, preserved specimen 3"
+Argyrophis oatesii,Oates's Blind Snake,Typhlopidae,Andaman,A,9427378,Argyrophis oatesii,EXACT,ACCEPTED,,1,0,1,1,0,0,0,0,,
+Indotyphlops braminus,Brahminy Blind Snake,Typhlopidae,Andaman & Nicobar,I,9357542,Indotyphlops braminus,EXACT,ACCEPTED,,3,2,1,0,0,0,1,0,2024–2026,human observation 2
+Gerrhopilus andamanensis,Andaman Worm Snake,Gerrhopilidae,Andaman,A,8312029,Gerrhopilus andamanensis,EXACT,ACCEPTED,,1,0,1,1,0,0,0,0,,
+Malayopython reticulatus,Reticulated Python,Pythonidae,Nicobar,,9260388,Malayopython reticulatus,EXACT,ACCEPTED,,6,6,0,0,0,0,0,0,2008–2026,human observation 6
+Xenopeltis unicolor,Sunbeam Snake,Xenopeltidae,Nicobar,,7356155,Xenopeltis unicolor,EXACT,ACCEPTED,,3,2,1,1,0,0,0,0,2012–2018,human observation 2
+Acrochordus granulatus,Little File Snake,Acrochordidae,Andaman,M,2472757,Acrochordus granulatus,EXACT,ACCEPTED,,5,4,1,0,0,0,1,0,2022–2024,"human observation 3, occurrence 1"
+Cantoria violacea,Cantor's Mud Snake,Homalopsidae,Andaman,,5223091,Cantoria violacea,EXACT,ACCEPTED,,0,0,0,0,0,0,0,0,,
+Cerberus rynchops,Dog-faced Water Snake,Homalopsidae,Andaman & Nicobar,,9388716,Cerberus rynchops,EXACT,ACCEPTED,,31,29,2,0,0,0,2,0,1941–2025,"human observation 26, material sample 1, material citation 1, preserved specimen 1"
+Hypsiscopus plumbeus,Rainbow Water Snake,Homalopsidae,Nicobar,,9542943,Hypsiscopus plumbea,FUZZY,ACCEPTED,fuzzy match (Hypsiscopus plumbea),6,6,0,0,0,0,0,0,2018–2026,human observation 6
+Gerarda prevostiana,Gerard's Water Snake,Homalopsidae,Andaman,,2457717,Gerarda prevostiana,EXACT,ACCEPTED,,0,0,0,0,0,0,0,0,,
+Boiga andamanensis,Andaman Cat Snake,Colubridae,Andaman,A,8077737,Boiga andamanensis,EXACT,ACCEPTED,,14,1,13,0,0,0,13,0,2010–2010,material citation 1
+Boiga cyanea,Green Cat Snake,Colubridae,Andaman,,2457838,Boiga cyanea,EXACT,ACCEPTED,,0,0,0,0,0,0,0,0,,
+Boiga wallachi,Nicobar Cat Snake,Colubridae,Nicobar,N,2457946,Boiga wallachi,EXACT,ACCEPTED,,9,7,2,1,0,0,1,0,2012–2026,human observation 7
+Chrysopelea paradisi,Paradise Flying Snake,Colubridae,Andaman,,2457115,Chrysopelea paradisi,EXACT,ACCEPTED,,3,2,1,1,0,0,0,0,1905–1970,preserved specimen 2
+Coelognathus flavolineatus,Black Copper Rat Snake,Colubridae,Andaman,,5224323,Coelognathus flavolineatus,EXACT,ACCEPTED,,4,4,0,0,0,0,0,0,2011–2024,human observation 4
+Gonyosoma oxycephalum,Red-tailed Racer,Colubridae,Andaman,,2456135,Gonyosoma oxycephalum,EXACT,ACCEPTED,,6,3,3,1,0,0,2,0,2022–2024,human observation 3
+Dendrelaphis andamanensis,Andaman Bronzeback,Colubridae,Andaman,A,8306488,Dendrelaphis andamanensis,EXACT,ACCEPTED,,40,32,8,0,0,0,8,0,2008–2026,"human observation 31, material citation 1"
+Dendrelaphis humayuni,Nicobar Bronzeback,Colubridae,Nicobar,N,2459288,Dendrelaphis humayuni,EXACT,ACCEPTED,,8,7,1,1,0,0,0,0,2012–2026,human observation 7
+Gongylosoma nicobariensis,Camorta Stripe-necked Snake,Colubridae,Nicobar,N,2452534,Gongylosoma nicobariensis,EXACT,ACCEPTED,,0,0,0,0,0,0,0,0,,
+Lycodon hypsirhinoides,Andaman Wolf Snake,Colubridae,Andaman,A,9474624,Lycodon hypsirhinoides,EXACT,ACCEPTED,,37,35,2,0,0,0,2,0,2008–2026,human observation 35
+Lycodon irwini,Irwin's Wolf Snake,Colubridae,Nicobar,N,,,NONE,,no match on GBIF,0,0,0,0,0,0,0,0,,
+Dinodon subcinctus,Malayan Banded Wolf Snake,Colubridae,Nicobar,?,,,NONE,,no match on GBIF,0,0,0,0,0,0,0,0,,
+Lycodon tiwarii,Tiwari's Wolf Snake,Colubridae,Andaman & Nicobar,E,5222824,Lycodon tiwarii,EXACT,ACCEPTED,,1,1,0,0,0,0,0,0,,occurrence 1
+Oligodon woodmasoni,Andaman Kukri Snake,Colubridae,Andaman & Nicobar,E,5222499,Oligodon woodmasoni,EXACT,ACCEPTED,,3,1,2,1,0,0,1,0,2008–2008,human observation 1
+Sibynophis bistrigatus,Two-striped Many-toothed Snake,Colubridae,Nicobar,,2456243,Sibynophis bistrigatus,EXACT,ACCEPTED,,1,0,1,1,0,0,0,0,,
+Ptyas mucosa,Indian Rat Snake,Colubridae,Andaman,,5224052,Ptyas mucosa,EXACT,ACCEPTED,,7,6,1,0,0,0,1,0,2010–2026,"human observation 5, material citation 1"
+Fowlea tytleri,Andaman Keelback,Natricidae,Andaman,A,11112160,Fowlea tytleri,EXACT,ACCEPTED,,63,57,6,0,0,0,6,0,2009–2026,"human observation 56, material citation 1"
+Amphiesma stolatum,Buff-striped Keelback,Natricidae,Andaman,?,2458024,Amphiesma stolatum,EXACT,ACCEPTED,,1,0,1,1,0,0,0,0,,
+Xenochrophis trianguligerus,Triangle Keelback,Natricidae,Nicobar,,2454920,Xenochrophis trianguligerus,EXACT,ACCEPTED,,4,3,1,1,0,0,0,0,2012–2018,human observation 3
+Bungarus andamanensis,Andaman Krait,Elapidae,Andaman,A,5226825,Bungarus andamanensis,EXACT,ACCEPTED,,31,15,16,1,0,0,15,0,2009–2020,"material sample 12, human observation 2, material citation 1"
+Hydrophis platurus,Yellow-bellied Sea Snake,Elapidae,Andaman & Nicobar,M,7674056,Hydrophis platurus,EXACT,ACCEPTED,,0,0,0,0,0,0,0,0,,
+Hydrophis jerdonii,Jerdon's Sea Snake,Elapidae,Andaman & Nicobar,M,8210242,Hydrophis jerdonii,EXACT,ACCEPTED,,0,0,0,0,0,0,0,0,,
+Hydrophis curtus,Short Sea Snake,Elapidae,Andaman & Nicobar,M,7606013,Hydrophis curtus,EXACT,ACCEPTED,,0,0,0,0,0,0,0,0,,
+Microcephalophis cantoris,Cantor's Small-headed Sea Snake,Elapidae,Andaman & Nicobar,M,2449736,Microcephalophis cantoris,EXACT,ACCEPTED,,0,0,0,0,0,0,0,0,,
+Hydrophis ornatus,Ornate Reef Sea Snake,Elapidae,Andaman & Nicobar,M,5789639,Hydrophis ornatus,EXACT,ACCEPTED,,0,0,0,0,0,0,0,0,,
+Hydrophis spiralis,Yellow Sea Snake,Elapidae,Andaman & Nicobar,M,5960401,Hydrophis spiralis,EXACT,ACCEPTED,,0,0,0,0,0,0,0,0,,
+Hydrophis cyanocinctus,Annulated Sea Snake,Elapidae,Andaman,M,5960375,Hydrophis cyanocinctus,EXACT,ACCEPTED,,1,1,0,0,0,0,0,0,2019–2019,human observation 1
+Laticauda colubrina,Yellow-lipped Sea Krait,Elapidae,Andaman & Nicobar,M,8374394,Laticauda colubrina,EXACT,ACCEPTED,,47,44,3,1,0,0,2,0,1969–2026,"human observation 41, material sample 2, preserved specimen 1"
+Laticauda laticaudata,Blue-lipped Sea Krait,Elapidae,Andaman & Nicobar,M,5222167,Laticauda laticaudata,EXACT,ACCEPTED,,8,8,0,0,0,0,0,0,1901–2025,"human observation 5, preserved specimen 2, occurrence 1"
+Naja sagittifera,Andaman Cobra,Elapidae,Andaman,A,2470365,Naja sagittifera,EXACT,ACCEPTED,,5,5,0,0,0,0,0,0,2008–2020,"material sample 1, human observation 4"
+Ophiophagus hannah,King Cobra,Elapidae,Andaman,,2469850,Ophiophagus hannah,EXACT,ACCEPTED,,10,8,2,1,0,0,1,0,2011–2026,"human observation 5, material citation 3"
+Trimeresurus andersonii,Andaman Pit Viper,Viperidae,Andaman & Nicobar,E,7654364,Trimeresurus andersonii,EXACT,ACCEPTED,,49,43,6,1,0,0,5,0,2006–2026,"human observation 42, material citation 1"
+Trimeresurus cantori,Cantor's Pit Viper,Viperidae,Nicobar,N,2444772,Trimeresurus cantori,EXACT,ACCEPTED,,9,8,1,1,0,0,0,0,1901–2018,"human observation 7, preserved specimen 1"
+Trimeresurus davidi,Car Nicobar Green Pit Viper,Viperidae,Nicobar,N,11171838,Trimeresurus davidi,EXACT,ACCEPTED,,1,1,0,0,0,0,0,0,2025–2025,human observation 1
+Trimeresurus labialis,Nicobar Bamboo Pit Viper,Viperidae,Nicobar,N,2444806,Trimeresurus labialis,EXACT,ACCEPTED,,4,2,2,1,0,0,1,0,1901–2014,"human observation 1, preserved specimen 1"
+Trimeresurus mutabilis,Central Nicobar Pit Viper,Viperidae,Nicobar,N,2444805,Trimeresurus mutabilis,EXACT,ACCEPTED,,2,2,0,0,0,0,0,0,2014–2014,human observation 2

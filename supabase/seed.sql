@@ -1159,4 +1159,7 @@ insert into _sub values ('IN-AN-NI','trimeresurus-davidi','endemic','N',117);
 insert into _sub values ('IN-AN-NI','trimeresurus-labialis','endemic','N',118);
 insert into _sub values ('IN-AN-NI','trimeresurus-mutabilis','endemic','N',119);
 insert into public.checklist (region_code,species_id,status,tag,sort) select * from _sub where exists (select 1 from public.regions where code = 'IN-AN-NI') and not exists (select 1 from public.checklist c where c.region_code = 'IN-AN-NI') on conflict do nothing;
+insert into public.species_synonyms (synonym,species_id,source,note) select 'Ingerana charlesdarwini','minervarya-charlesdarwini','GBIF Backbone Taxonomy','GBIF treats Minervarya charlesdarwini as a synonym of Ingerana charlesdarwini; the pack follows Minervarya.' where exists (select 1 from public.species where id = 'minervarya-charlesdarwini') on conflict do nothing;
+insert into public.species_synonyms (synonym,species_id,source,note) select 'Amnirana nicobariensis','hylarana-nicobariensis','GBIF Backbone Taxonomy','GBIF treats Hylarana nicobariensis as a synonym of Amnirana nicobariensis; the pack follows Hylarana.' where exists (select 1 from public.species where id = 'hylarana-nicobariensis') on conflict do nothing;
+insert into public.species_synonyms (synonym,species_id,source,note) select 'Hypsiscopus plumbea','hypsiscopus-plumbeus','GBIF Backbone Taxonomy','Spelling used by GBIF (gender agreement); the pack uses plumbeus.' where exists (select 1 from public.species where id = 'hypsiscopus-plumbeus') on conflict do nothing;
 commit;

@@ -1,0 +1,104 @@
+name: Database backup (encrypted)
+
+# Weekly backup of the HerpWatch database, kept as a workflow artifact for 90 days.
+#   • herpwatch-public.dump  pg_dump of the public schema (custom format: tables, data, functions, policies)
+#   • auth_users.csv         the minimum to recreate accounts: id, e-mail, sign-up metadata, dates (no passwords)
+#   • storage_objects.csv    list of files in Storage (bucket, path, size, dates); the files themselves stay in Supabase
+#   • row_counts.txt         rows per table, to check a restore
+# Everything is packed into one archive and ENCRYPTED (AES-256, gpg) before upload: artifacts can be
+# downloaded by anyone who can read the repository, and the dump holds personal data.
+#
+# Repository secrets (Settings → Secrets and variables → Actions):
+#   SUPABASE_DB_URL     REQUIRED. The same Session-pooler URI the "Supabase setup" workflow uses.
+#   BACKUP_PASSPHRASE   REQUIRED. A long random passphrase. Keep a copy outside GitHub (password manager):
+#                       without it the backups cannot be opened. The workflow refuses to upload an
+#                       unencrypted backup.
+#
+# Restore: see "Backups and restore" in README.md.
+
+on:
+  schedule:
+    - cron: "17 21 * * 0"      # Sundays 21:17 UTC (Monday 02:47 IST)
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: backup
+  cancel-in-progress: false
+
+jobs:
+  backup:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+      BACKUP_PASSPHRASE: ${{ secrets.BACKUP_PASSPHRASE }}
+      PG_MAJOR: "17"
+    steps:
+      - name: Check secrets
+        run: |
+          missing=0
+          if [ -z "$SUPABASE_DB_URL" ]; then echo "::error title=Missing secret::Add SUPABASE_DB_URL (Supabase → Connect → Session pooler URI)."; missing=1; fi
+          if [ -z "$BACKUP_PASSPHRASE" ]; then echo "::error title=Missing secret::Add BACKUP_PASSPHRASE (a long random passphrase; keep a copy outside GitHub). Backups are never uploaded unencrypted."; missing=1; fi
+          exit $missing
+
+      - name: Install PostgreSQL ${{ env.PG_MAJOR }} client (pg_dump must be at least the server's version)
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq postgresql-common gnupg >/dev/null
+          sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y >/dev/null
+          sudo apt-get install -y -qq "postgresql-client-$PG_MAJOR" >/dev/null
+          echo "/usr/lib/postgresql/$PG_MAJOR/bin" >> "$GITHUB_PATH"
+
+      - name: Dump the database
+        run: |
+          set -euo pipefail
+          umask 077
+          mkdir -p backup
+          pg_dump --version
+          server=$(psql "$SUPABASE_DB_URL" -X -t -A -c "show server_version_num")
+          echo "Server version: $server"
+          pg_dump "$SUPABASE_DB_URL" --format=custom --compress=9 --schema=public --no-owner --no-privileges \
+            --file=backup/herpwatch-public.dump
+          psql "$SUPABASE_DB_URL" -X -v ON_ERROR_STOP=1 -q \
+            -c "\copy (select id, email, raw_user_meta_data, created_at, email_confirmed_at, last_sign_in_at from auth.users order by created_at) to 'backup/auth_users.csv' csv header"
+          psql "$SUPABASE_DB_URL" -X -q \
+            -c "\copy (select bucket_id, name, (metadata->>'size')::bigint as size_bytes, created_at, updated_at from storage.objects order by bucket_id, name) to 'backup/storage_objects.csv' csv header" \
+            || echo "::warning title=Storage listing skipped::storage.objects could not be read with this database user."
+          psql "$SUPABASE_DB_URL" -X -t -A -F ' ' -c "select format('%s %s', c.relname, (xpath('/row/n/text()', query_to_xml(format('select count(*) as n from public.%I', c.relname), false, true, '')))[1]::text) from pg_class c join pg_namespace n on n.oid = c.relnamespace where n.nspname = 'public' and c.relkind = 'r' order by 1" > backup/row_counts.txt
+          date -u +%FT%TZ > backup/created_at.txt
+          ls -la backup
+
+      - name: Encrypt (AES-256)
+        run: |
+          set -euo pipefail
+          umask 077
+          name="herpwatch-backup-$(date -u +%Y%m%d-%H%M)"
+          echo "NAME=$name" >> "$GITHUB_ENV"
+          tar -C backup -cf "$name.tar" .
+          printf '%s' "$BACKUP_PASSPHRASE" | gpg --batch --yes --quiet --pinentry-mode loopback --passphrase-fd 0 \
+            --symmetric --cipher-algo AES256 --output "$name.tar.gpg" "$name.tar"
+          sha256sum "$name.tar.gpg" > "$name.tar.gpg.sha256"
+          rm -rf backup "$name.tar"
+          ls -la "$name".tar.gpg*
+
+      - name: Upload (kept 90 days)
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ env.NAME }}
+          path: |
+            ${{ env.NAME }}.tar.gpg
+            ${{ env.NAME }}.tar.gpg.sha256
+          retention-days: 90
+          if-no-files-found: error
+
+      - name: Summary
+        run: |
+          {
+            echo "### Database backup"
+            echo "- Artifact: \`$NAME\` (encrypted, kept 90 days)"
+            echo "- Size: $(du -h "$NAME.tar.gpg" | cut -f1)"
+            echo "- Restore: README.md → Backups and restore"
+          } >> "$GITHUB_STEP_SUMMARY"

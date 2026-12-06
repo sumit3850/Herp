@@ -12,9 +12,25 @@ import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { EmptyState, MapView, OffListFlag, PageHeader, RegionSelect, ReviewBadge, SearchInput, SpeciesName } from "@/components/common";
-import { useAction, useData } from "@/lib/store";
+import { useAction, useData, useToast } from "@/lib/store";
 import { fmtDate, fmtDateTime, num, PROTOCOLS, safeUrl } from "@/lib/format";
-import type { ReviewAction, ReviewStatus, Sighting, Trip } from "@/lib/hw";
+import type { ReviewAction, ReviewFlag, ReviewStatus, Sighting, Trip } from "@/lib/hw";
+
+/* database v12: automatic review flags (review_flags / sighting_flags) */
+const FLAG_LABEL: Record<ReviewFlag, [string, string]> = {
+  not_on_checklist: ["Off checklist", "Not on the checklist of the record’s region"],
+  outside_months: ["Unusual month", "Outside the months this species has been recorded in the region"],
+  high_count: ["High count", "Count much higher than usual for this species"],
+  rare_no_photo: ["No photo", "Sensitive or threatened species without a photo"],
+  far_from_region: ["Far away", "Far from every island / district of the pack"],
+  bad_date: ["Date?", "Date in the future or before 1900"],
+};
+function FlagBadges({ flags }: { flags?: ReviewFlag[] }) {
+  if (!flags?.length) return null;
+  return <>{flags.map((k) => <span key={k} title={FLAG_LABEL[k]?.[1] || k} className="inline-flex items-center gap-0.5 rounded-full bg-amber-500/15 px-1.5 py-px text-[11px] font-medium text-amber-700 dark:text-amber-300"><AlertTriangle className="size-3" />{FLAG_LABEL[k]?.[0] || k}</span>)}</>;
+}
+/** first of two verifications recorded (sensitive / threatened species) */
+const halfVerified = (s: Sighting) => s.review_status === "pending" && !!s.first_verified_by;
 
 type Filters = { q: string; region: string; status: "" | ReviewStatus | "flagged"; type: string; from: string; to: string };
 
@@ -54,18 +70,24 @@ function useCoreChecklists(regionCodes: string[]) {
 export function SubmissionsPage({ initial }: { initial?: Partial<Filters> }) {
   const { trips, sightings, hw, reload, regionName, spById } = useData();
   const act = useAction();
+  const toast = useToast();
   const [f, setF] = React.useState<Filters>({ q: "", region: "", status: "pending", type: "", from: "", to: "", ...initial });
   const [openTrip, setOpenTrip] = React.useState<string | null>(null);
   const [openObs, setOpenObs] = React.useState<string | null>(null);
   const core = useCoreChecklists(sightings.map((s) => s.region_code));
   const offList = React.useCallback((s: Sighting) => !!s.species_id && !!core[s.region_code] && !core[s.region_code].has(s.species_id), [core]);
+  // server-side review flags (database v12); falls back to the off-checklist check on an older database
+  const [flags, setFlags] = React.useState<Record<string, ReviewFlag[]> | null>(null);
+  const loadFlags = React.useCallback(() => hw.api.admin.reviewFlags(null, null).then((m) => setFlags(Object.keys(m).length ? m : null)).catch(() => setFlags(null)), [hw]);
+  React.useEffect(() => { loadFlags(); }, [loadFlags, sightings]);
+  const flagsOf = React.useCallback((s: Sighting): ReviewFlag[] => (flags ? flags[s.id] || [] : offList(s) ? ["not_on_checklist"] : []), [flags, offList]);
   const ST = hw.SURVEY_TYPES || {};
 
   const inDate = (iso: string) => (!f.from || iso.slice(0, 10) >= f.from) && (!f.to || iso.slice(0, 10) <= f.to);
   const inRegion = (codes: (string | null | undefined)[]) => !f.region || codes.includes(f.region);
   const q = f.q.trim().toLowerCase();
   const spText = (s: Sighting) => (s.species_id ? `${spById[s.species_id]?.common} ${spById[s.species_id]?.sci}` : s.species_text || "");
-  const matchStatus = (s: Sighting) => !f.status || (f.status === "flagged" ? offList(s) : s.review_status === f.status);
+  const matchStatus = (s: Sighting) => !f.status || (f.status === "flagged" ? flagsOf(s).length > 0 : s.review_status === f.status);
 
   const sightRows = sightings.filter((s) => inRegion([s.region_code, s.state_code, s.district_code, s.island_code]) && inDate(s.observed_at) && matchStatus(s)
     && (!q || `${s.username} ${s.full_name} ${spText(s)} ${s.notes} ${s.location_name}`.toLowerCase().includes(q)));
@@ -76,6 +98,21 @@ export function SubmissionsPage({ initial }: { initial?: Partial<Filters> }) {
   const refresh = () => reload(["submissions"]);
   const counts = Object.fromEntries(STATUS_OPTS.map(([k]) => [k, sightings.filter((s) => s.review_status === k).length]));
   const pendingShown = sightRows.filter((s) => s.review_status === "pending");
+  const flaggedCount = sightings.filter((s) => flagsOf(s).length > 0).length;
+  const verifyMany = async (rows: Sighting[]) => {
+    let done = 0, half = 0; const failed: string[] = [];
+    for (const s of rows) {
+      try { const r = await hw.api.admin.reviewObservation(s.id, "verify"); if (r?.review_status === "pending") half++; else done++; }
+      catch (e) { failed.push((e as Error).message); }
+    }
+    await refresh();
+    const parts = [`${done} verified`];
+    if (half) parts.push(`${half} need a second reviewer`);
+    if (failed.length) parts.push(`${failed.length} skipped (${[...new Set(failed)].slice(0, 2).join("; ")})`);
+    if (failed.length) throw new Error(parts.join(" · "));
+    return parts.join(" · ");
+  };
+  const bulk = (rows: Sighting[]) => act(async () => { toast(await verifyMany(rows)); });
 
   const exportCsv = () => hw.util.download(`observations-${new Date().toISOString().slice(0, 10)}.csv`, hw.util.toCSV(sightRows.map((s) => ({
     observation_id: s.id, session_id: s.trip_id, observed_at: s.observed_at, observer: s.username, common_name: s.species_id ? spById[s.species_id]?.common : s.species_text,
@@ -84,7 +121,7 @@ export function SubmissionsPage({ initial }: { initial?: Partial<Filters> }) {
     origin: s.origin, id_confidence: s.id_confidence, lat: s.lat, lng: s.lng, accuracy_m: s.accuracy_m, elevation_m: s.elevation_m, location: s.location_name,
     state: regionName(s.state_code), district: s.district_code ? regionName(s.district_code) : "", island: s.island_code ? regionName(s.island_code) : "",
     habitat: s.habitat, microhabitat: s.microhabitat, behaviour: s.behaviour, weather: s.weather, temperature_c: s.temperature_c, privacy: s.privacy,
-    on_checklist: offList(s) ? "no" : "yes", verification_status: s.review_status, reviewer_note: s.review_note, notes: s.notes,
+    on_checklist: offList(s) ? "no" : "yes", review_flags: flagsOf(s).join(" "), verification_status: s.review_status, reviewer_note: s.review_note, notes: s.notes,
     photos: (s.photo_rows || []).map((p) => p.url).concat(s.photos || []).filter((v, i, a) => a.indexOf(v) === i).join(" "),
   }))));
 
@@ -98,7 +135,7 @@ export function SubmissionsPage({ initial }: { initial?: Partial<Filters> }) {
         description="Everything submitted from the field app. Verify records, ask for more information or a better photo, or correct the identification. The observer’s original identification is always kept."
         actions={<>
           {pendingShown.length > 0 && (
-            <Button variant="outline" onClick={() => { if (confirm(`Verify all ${pendingShown.length} pending observations shown? Only do this if you have checked them.`)) act(async () => { for (const s of pendingShown) await hw.api.admin.reviewObservation(s.id, "verify"); await refresh(); }, "Verified"); }}>
+            <Button variant="outline" onClick={() => { if (confirm(`Verify all ${pendingShown.length} pending observations shown? Only do this if you have checked them.`)) bulk(pendingShown); }}>
               <Check /> Verify {pendingShown.length} shown
             </Button>
           )}
@@ -109,7 +146,7 @@ export function SubmissionsPage({ initial }: { initial?: Partial<Filters> }) {
       <div className="flex flex-wrap gap-2">
         <button onClick={() => setF({ ...f, status: "" })} className={`rounded-full border px-3 py-1 text-sm ${!f.status ? "border-primary bg-primary/10 text-primary" : "hover:bg-accent"}`}>All {sightings.length}</button>
         {STATUS_OPTS.map(([k, l]) => <button key={k} onClick={() => setF({ ...f, status: k })} className={`rounded-full border px-3 py-1 text-sm ${f.status === k ? "border-primary bg-primary/10 text-primary" : "hover:bg-accent"}`}>{l} <b className="tabular-nums">{counts[k]}</b></button>)}
-        <button onClick={() => setF({ ...f, status: "flagged" })} className={`rounded-full border px-3 py-1 text-sm ${f.status === "flagged" ? "border-amber-500 bg-amber-500/10" : "hover:bg-accent"}`}><AlertTriangle className="mr-1 inline size-3.5 text-amber-500" />Off checklist</button>
+        <button onClick={() => setF({ ...f, status: "flagged" })} className={`rounded-full border px-3 py-1 text-sm ${f.status === "flagged" ? "border-amber-500 bg-amber-500/10" : "hover:bg-accent"}`}><AlertTriangle className="mr-1 inline size-3.5 text-amber-500" />{flags ? "Flagged" : "Off checklist"} <b className="tabular-nums">{flaggedCount}</b></button>
       </div>
 
       <Card>
@@ -155,17 +192,17 @@ export function SubmissionsPage({ initial }: { initial?: Partial<Filters> }) {
                             {s.mortality && <span className="text-destructive">{s.mortality === "roadkill" ? "Road-kill" : "Dead"}</span>}
                             {s.id_confidence && s.id_confidence !== "certain" && <span>{s.id_confidence}</span>}
                             {changed && <span className="text-primary">ID changed</span>}
-                            {offList(s) && <span className="flex items-center gap-0.5 text-amber-600 dark:text-amber-400"><AlertTriangle className="size-3" /> off checklist</span>}
+                            <FlagBadges flags={flagsOf(s)} />
                           </div>
                         </TableCell>
                         <TableCell className="text-right tabular-nums">{s.count}</TableCell>
                         <TableCell className="whitespace-nowrap">{fmtDate(s.observed_at)}</TableCell>
                         <TableCell className="max-w-48 truncate">{s.location_name || regionName(s.island_code || s.district_code || s.state_code || s.region_code)}</TableCell>
                         <TableCell>@{s.username}</TableCell>
-                        <TableCell><ReviewBadge status={s.review_status} /></TableCell>
+                        <TableCell><ReviewBadge status={s.review_status} />{halfVerified(s) && <span className="mt-0.5 block text-[11px] text-muted-foreground" title="Sensitive or threatened species: a second reviewer must verify it">1 of 2 verifications</span>}</TableCell>
                         <TableCell className="text-right" onClick={(e) => e.stopPropagation()}>
                           <div className="flex justify-end gap-1">
-                            <Button size="icon" variant={s.review_status === "verified" ? "default" : "ghost"} className="size-8" title="Verify" onClick={() => act(async () => { await hw.api.admin.reviewObservation(s.id, "verify"); await refresh(); })}><Check /></Button>
+                            <Button size="icon" variant={s.review_status === "verified" ? "default" : "ghost"} className="size-8" title="Verify" onClick={() => act(async () => { const r = await hw.api.admin.reviewObservation(s.id, "verify"); await refresh(); if (r?.review_status === "pending") throw new Error("First verification saved: a second reviewer must verify this species"); })}><Check /></Button>
                             <Button size="icon" variant="ghost" className="size-8" title="Open review" onClick={() => setOpenObs(s.id)}><Eye /></Button>
                           </div>
                         </TableCell>
@@ -187,14 +224,14 @@ export function SubmissionsPage({ initial }: { initial?: Partial<Filters> }) {
                 </TableHeader>
                 <TableBody>
                   {tripRows.slice(0, 500).map((t) => {
-                    const flagged = t.sightings.filter(offList).length;
+                    const flagged = t.sightings.filter((x) => flagsOf(x).length > 0).length;
                     return (
                       <TableRow key={t.id} className="cursor-pointer" onClick={() => setOpenTrip(t.id)}>
                         <TableCell className="whitespace-nowrap">{fmtDateTime(t.started_at)}</TableCell>
                         <TableCell><span className="font-medium">{t.full_name || t.username}</span><span className="block text-xs text-muted-foreground">@{t.username}</span></TableCell>
                         <TableCell><span className="whitespace-nowrap">{(t.survey_type && ST[t.survey_type]) || PROTOCOLS[t.protocol] || t.protocol}</span>{t.title && <span className="block text-xs text-muted-foreground">{t.title}</span>}</TableCell>
                         <TableCell className="max-w-48 truncate">{t.location_name || regionName(t.island_code || t.district_code || t.state_code || t.region_code)}</TableCell>
-                        <TableCell className="text-right tabular-nums">{t.sightings.length}{flagged > 0 && <OffListFlag n={flagged} title={`${flagged} not on the checklist`} />}</TableCell>
+                        <TableCell className="text-right tabular-nums">{t.sightings.length}{flagged > 0 && <OffListFlag n={flagged} title={`${flagged} flagged for review`} />}</TableCell>
                         <TableCell className="hidden whitespace-nowrap text-xs text-muted-foreground xl:table-cell">{t.duration_min ?? 0} min · {t.distance_km ?? 0} km · {t.observers ?? 1} obs.</TableCell>
                         <TableCell><ReviewBadge status={tripStatus(t)} /></TableCell>
                       </TableRow>
@@ -209,21 +246,21 @@ export function SubmissionsPage({ initial }: { initial?: Partial<Filters> }) {
 
       <Sheet open={!!trip} onOpenChange={(o) => !o && setOpenTrip(null)}>
         <SheetContent className="w-full overflow-y-auto sm:max-w-xl">
-          {trip && <TripDetail trip={trip} offList={offList} onOpen={(id) => { setOpenTrip(null); setOpenObs(id); }}
-            onVerifyAll={() => act(async () => { for (const s of trip.sightings) if (s.review_status === "pending") await hw.api.admin.reviewObservation(s.id, "verify"); await refresh(); }, "Pending records verified")}
+          {trip && <TripDetail trip={trip} offList={offList} flagsOf={flagsOf} onOpen={(id) => { setOpenTrip(null); setOpenObs(id); }}
+            onVerifyAll={() => bulk(trip.sightings.filter((s) => s.review_status === "pending"))}
             onDelete={() => { if (confirm("Delete this session and all its observations permanently?")) act(async () => { await hw.api.admin.deleteTrip(trip.id); setOpenTrip(null); await refresh(); }, "Session deleted"); }} />}
         </SheetContent>
       </Sheet>
       <Sheet open={!!obs} onOpenChange={(o) => !o && setOpenObs(null)}>
         <SheetContent className="w-full overflow-y-auto sm:max-w-xl">
-          {obs && <ObservationReview s={obs} offList={offList(obs)} onDone={refresh} onClose={() => setOpenObs(null)} />}
+          {obs && <ObservationReview s={obs} offList={offList(obs)} flags={flagsOf(obs)} onDone={refresh} onClose={() => setOpenObs(null)} />}
         </SheetContent>
       </Sheet>
     </div>
   );
 }
 
-function ObservationReview({ s, offList, onDone, onClose }: { s: Sighting; offList: boolean; onDone: () => Promise<void>; onClose: () => void }) {
+function ObservationReview({ s, offList, flags, onDone, onClose }: { s: Sighting; offList: boolean; flags: ReviewFlag[]; onDone: () => Promise<void>; onClose: () => void }) {
   const { hw, isAdmin, regionName, spById, species, sightings } = useData();
   const act = useAction();
   const [comment, setComment] = React.useState("");
@@ -238,7 +275,13 @@ function ObservationReview({ s, offList, onDone, onClose }: { s: Sighting; offLi
   const photos = [...new Set([...(s.photo_rows || []).map((p) => p.url), ...(s.photos || [])].map(safeUrl).filter((u): u is string => !!u))];
   const history = (s.reviews || []).slice().sort((a, b) => a.created_at.localeCompare(b.created_at));
   const run = (action: ReviewAction, species: string | null = null, note = comment, dupOf: string | null = null, msg?: string) =>
-    act(async () => { await hw.api.admin.reviewObservation(s.id, action, species, note.trim(), dupOf); setComment(""); setMode(null); await onDone(); }, msg || ACTION_LABEL[action]);
+    act(async () => {
+      const r = await hw.api.admin.reviewObservation(s.id, action, species, note.trim(), dupOf); setComment(""); setMode(null); await onDone();
+      if (action === "verify" && r?.review_status === "pending") alert("First verification saved. This species needs a second reviewer: the record stays pending until another reviewer verifies it.");
+    }, msg || ACTION_LABEL[action]);
+  const firstBy = s.first_verified_by ? (s.reviews || []).filter((r) => r.action === "verify" && r.reviewer_id === s.first_verified_by).pop()?.reviewer_name : "";
+  const firstInfo = [firstBy && `by @${firstBy}`, s.first_verified_at && fmtDateTime(s.first_verified_at)].filter(Boolean).join(", ");
+  const otherFlags = flags.filter((k) => k !== "not_on_checklist" || !offList);
   const needComment = (a: ReviewAction) => { if (!comment.trim()) { alert("Add a comment for the observer first (it is shown in their app)."); return false; } return run(a), true; };
   const hits = spQ.trim().length > 1 ? species.filter((x) => `${x.common} ${x.sci} ${x.family}`.toLowerCase().includes(spQ.toLowerCase())).slice(0, 8) : [];
   const dupCands = sightings.filter((x) => x.id !== s.id && x.species_id === s.species_id && x.species_id && Math.abs(new Date(x.observed_at).getTime() - new Date(s.observed_at).getTime()) < 3 * 864e5).slice(0, 10);
@@ -251,6 +294,8 @@ function ObservationReview({ s, offList, onDone, onClose }: { s: Sighting; offLi
         <SheetDescription>{sp ? <i>{sp.sci}</i> : "Not matched to a catalogue species"}{sp ? ` · ${sp.family}` : ""} · by {s.full_name || s.username} (@{s.username})</SheetDescription>
       </SheetHeader>
       {changed && <div className="rounded-lg border border-primary/30 bg-primary/5 p-3 text-sm"><History className="mr-1 inline size-4" />Observer’s original identification: <b>{origName}</b>. It is kept in the record and exports.</div>}
+      {halfVerified(s) && <div className="rounded-lg border p-3 text-sm"><Check className="mr-1 inline size-4 text-primary" />1 of 2 verifications{firstInfo ? ` (${firstInfo})` : ""}. Sensitive or threatened species need a second, different reviewer to verify.</div>}
+      {otherFlags.length > 0 && <div className="flex flex-wrap items-center gap-1.5 rounded-lg border border-amber-500/40 bg-amber-500/10 p-3 text-sm"><span className="mr-1">Automatic checks:</span>{otherFlags.map((k) => <span key={k}><FlagBadges flags={[k]} /> <span className="text-xs text-muted-foreground">{FLAG_LABEL[k]?.[1]}</span></span>)}</div>}
       {offList && <div className="rounded-lg border border-amber-500/40 bg-amber-500/10 p-3 text-sm"><AlertTriangle className="mr-1 inline size-4 text-amber-500" />Not on the {regionName(s.region_code)} checklist. Check carefully, then add it to the checklist if confirmed.</div>}
       {photos.length > 0 ? <div className="grid grid-cols-3 gap-2">{photos.map((u) => <a key={u} href={u} target="_blank" rel="noreferrer"><img src={u} alt="" className="aspect-square w-full rounded-md object-cover" /></a>)}</div>
         : <p className="rounded-md bg-muted/50 p-3 text-sm text-muted-foreground">No photos attached.</p>}
@@ -315,7 +360,7 @@ function ObservationReview({ s, offList, onDone, onClose }: { s: Sighting; offLi
   );
 }
 
-function TripDetail({ trip, offList, onOpen, onVerifyAll, onDelete }: { trip: Trip; offList: (s: Sighting) => boolean; onOpen: (id: string) => void; onVerifyAll: () => void; onDelete: () => void }) {
+function TripDetail({ trip, offList, flagsOf, onOpen, onVerifyAll, onDelete }: { trip: Trip; offList: (s: Sighting) => boolean; flagsOf: (s: Sighting) => ReviewFlag[]; onOpen: (id: string) => void; onVerifyAll: () => void; onDelete: () => void }) {
   const { hw, isAdmin, regionName, spById, packOf } = useData();
   const points = trip.sightings.filter((s) => s.lat != null).map((s) => ({ lat: s.lat!, lng: s.lng!, color: packOf(s.species_id ? spById[s.species_id]?.pack : "").color, label: `${s.species_id ? spById[s.species_id]?.common : s.species_text} ×${s.count}` }));
   const ST = hw.SURVEY_TYPES || {};
@@ -346,6 +391,7 @@ function TripDetail({ trip, offList, onOpen, onVerifyAll, onDelete }: { trip: Tr
               <div className="flex items-baseline gap-2"><SpeciesName id={s.species_id} text={s.species_text} compact /><span className="font-mono text-sm">×{s.count}</span></div>
               <p className="text-xs text-muted-foreground">{fmtDateTime(s.observed_at)} · {[s.evidence !== "direct" && s.evidence, s.life_stage, s.notes].filter(Boolean).join(" · ")}</p>
               {offList(s) && <p className="mt-1 flex items-center gap-1 text-xs text-amber-600 dark:text-amber-400"><AlertTriangle className="size-3" /> Not on the {regionName(s.region_code)} checklist</p>}
+              {flagsOf(s).some((k) => k !== "not_on_checklist") && <div className="mt-1 flex flex-wrap gap-1"><FlagBadges flags={flagsOf(s).filter((k) => k !== "not_on_checklist")} /></div>}
             </div>
             <ReviewBadge status={s.review_status} />
           </button>

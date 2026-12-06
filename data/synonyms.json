@@ -1,0 +1,8 @@
+{
+  "_note": "Other names for catalogue species (GBIF backbone names, older literature, misspellings). Loaded into public.species_synonyms by scripts/build-seed.mjs. Source of the first entries: data/packs/IN-AN-gbif-check.md (name mismatches).",
+  "synonyms": [
+    { "synonym": "Ingerana charlesdarwini", "species": "Minervarya charlesdarwini", "source": "GBIF Backbone Taxonomy", "note": "GBIF treats Minervarya charlesdarwini as a synonym of Ingerana charlesdarwini; the pack follows Minervarya." },
+    { "synonym": "Amnirana nicobariensis", "species": "Hylarana nicobariensis", "source": "GBIF Backbone Taxonomy", "note": "GBIF treats Hylarana nicobariensis as a synonym of Amnirana nicobariensis; the pack follows Hylarana." },
+    { "synonym": "Hypsiscopus plumbea", "species": "Hypsiscopus plumbeus", "source": "GBIF Backbone Taxonomy", "note": "Spelling used by GBIF (gender agreement); the pack uses plumbeus." }
+  ]
+}

@@ -53,6 +53,7 @@ jobs:
           c=$(probe "$URL/rest/v1/species_media?select=id&limit=0"); row "v5 · species_media" "HTTP $c" "200"
           c=$(probe -X POST -H "Content-Type: application/json" -d '{"p_lat":11.6,"p_lng":92.7}' "$URL/rest/v1/rpc/nearby_species"); row "v5 · nearby_species()" "HTTP $c" "200"
           c=$(probe "$URL/rest/v1/regions?select=code&code=eq.IN-AN-I-SAI"); row "v4 · island regions seeded" "HTTP $c $(head -c 60 /tmp/p.json)" "1 row"
+          c=$(probe "$URL/rest/v1/species_synonyms?select=synonym&limit=1"); row "v12 · species_synonyms (taxonomy, Darwin Core)" "HTTP $c" "200"
           # ── sign-in / sign-up diagnostics (no account is created, no e-mail is sent) ──
           st=$(curl -s "${H[@]}" "$URL/auth/v1/settings"); echo "AUTH SETTINGS: $st"
           j2() { echo "$st" | python3 -c "import json,sys;d=json.load(sys.stdin);print($1)" 2>/dev/null; }

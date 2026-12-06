@@ -1,5 +1,7 @@
 import {
   BarChart3,
+  FileArchive,
+  GitMerge,
   GitPullRequest,
   Globe2,
   Settings,
@@ -19,7 +21,7 @@ import {
 import type { ChartConfig } from "@/components/ui/chart";
 
 /* Navigation shared by the App1 demo and the live HerpWatch dashboard. */
-export type NavId = "overview" | "submissions" | "checklists" | "species" | "roadkill" | "users" | "packs" | "map" | "reports" | "audit" | "feedback" | "proposals" | "regions" | "settings";
+export type NavId = "overview" | "submissions" | "checklists" | "species" | "roadkill" | "users" | "packs" | "map" | "reports" | "audit" | "feedback" | "proposals" | "regions" | "settings" | "taxonomy" | "export";
 export const app1Nav: { group: string; items: { id: NavId; label: string; icon: LucideIcon }[] }[] = [
   { group: "Monitor", items: [
     { id: "overview", label: "Overview", icon: LayoutDashboard },
@@ -31,6 +33,7 @@ export const app1Nav: { group: string; items: { id: NavId; label: string; icon: 
   { group: "Manage", items: [
     { id: "checklists", label: "Checklists", icon: ClipboardCheck },
     { id: "species", label: "Species", icon: BookOpen },
+    { id: "taxonomy", label: "Taxonomy", icon: GitMerge },
     { id: "proposals", label: "Proposals", icon: GitPullRequest },
     { id: "regions", label: "Regions", icon: Globe2 },
     { id: "users", label: "Users", icon: Users },
@@ -38,7 +41,7 @@ export const app1Nav: { group: string; items: { id: NavId; label: string; icon: 
     { id: "audit", label: "Audit log", icon: History },
     { id: "settings", label: "Settings", icon: Settings },
   ] },
-  { group: "Share", items: [{ id: "reports", label: "Public report", icon: BarChart3 }] },
+  { group: "Share", items: [{ id: "reports", label: "Public report", icon: BarChart3 }, { id: "export", label: "Darwin Core", icon: FileArchive }] },
 ];
 
 /* ── Static sample data for the stand-alone <App1 /> demo ── */

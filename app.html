@@ -11,7 +11,6 @@
 <link rel="apple-touch-icon" href="assets/apple-touch-icon.png">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <link rel="preload" href="assets/fonts/inter-latin-var.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css">
 <link rel="stylesheet" href="style.css">
 <style>
 body{padding-bottom:calc(72px + env(safe-area-inset-bottom))}
@@ -591,7 +590,7 @@ nav.side button.on .i{background:var(--accent)!important}
 /* red night mode: keeps night vision while herping in the dark */
 :root.nightred{color-scheme:dark;--bg:#000;--paper:#000;--surface:#0b0000;--surface-2:#140000;--ink:#ff4d3d;--ink-soft:#b8322a;--muted:#8a2620;--line:#3a0a06;--line-soft:#2a0604;
   --accent:#ff3b2f;--accent-ink:#000;--accent-soft:#2a0503;--rufous:#ff7a5c;--heard:#d94a1f;--seen:#ff3b2f;--band:#170200;--primary:#ff3b2f;--primary-fg:#000;--ok:#ff3b2f;--ok-soft:#1c0301;--red:#ff6b5c}
-:root.nightred img,:root.nightred .leaflet-container{filter:grayscale(1) sepia(1) saturate(4) hue-rotate(-40deg) brightness(.6)}
+:root.nightred img{filter:grayscale(1) sepia(1) saturate(4) hue-rotate(-40deg) brightness(.6)}
 :root.nightred .sr-cnt.has{color:#000}
 .ses-ic.on{color:var(--accent);background:var(--accent-soft)}
 
@@ -1018,7 +1017,8 @@ h2,.sp-h,h3{font-size:var(--fs4)!important}
 <input type="file" id="photo-in" accept="image/*" multiple hidden>
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
-<script src="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="assets/hwmap.js"></script>
+<script src="assets/gbif.js"></script>
 <script src="assets/icons.js"></script>
 <script src="install.js"></script>
 <script src="config.js"></script>

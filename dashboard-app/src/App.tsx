@@ -23,6 +23,7 @@ import { AuditPage, FeedbackPage, MapPage, PacksPage, ReportsPage, RoadkillPage 
 import { UsersPage } from "@/pages/users";
 import { DarwinCorePage } from "@/pages/darwin-core";
 import { TaxonomyPage } from "@/pages/taxonomy";
+import { PhotosPage } from "@/pages/photos";
 
 /* ── theme: system by default, toggle persists ── */
 function useTheme() {
@@ -71,7 +72,7 @@ export default function App({ hw }: { hw: HWGlobal }) {
   );
 }
 
-const REVIEWER_PAGES: NavId[] = ["overview", "submissions", "roadkill", "map", "checklists", "species", "proposals", "reports", "taxonomy", "export"];
+const REVIEWER_PAGES: NavId[] = ["overview", "submissions", "roadkill", "map", "checklists", "species", "photos", "proposals", "reports", "taxonomy", "export"];
 
 function Shell({ theme, onSignOut }: { theme: ReturnType<typeof useTheme>; onSignOut: () => void }) {
   const { me, hw, sightings, isAdmin } = useData();
@@ -124,6 +125,7 @@ function Shell({ theme, onSignOut }: { theme: ReturnType<typeof useTheme>; onSig
           {page === "settings" && <SettingsPage />}
           {page === "taxonomy" && <TaxonomyPage />}
           {page === "export" && <DarwinCorePage />}
+          {page === "photos" && <PhotosPage initialRegion={q.region} />}
         </main>
       </SidebarInset>
     </SidebarProvider>

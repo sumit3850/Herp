@@ -238,6 +238,16 @@ async function rest(req, res, name, url) {
 
 // ── Storage subset (public buckets) ──
 async function storage(req, res, rest_) {
+  // remove(): DELETE /object/<bucket> with {"prefixes": [...]}, signed in (files are not owner-tracked here)
+  const dm = req.method === 'DELETE' && rest_.match(/^object\/([^/]+)\/?$/);
+  if (dm) {
+    const c = claimsOf(req);
+    if (!c.sub && c.role !== 'service_role') return send(res, 403, { statusCode: '403', error: 'Unauthorized', message: 'new row violates row-level security policy' });
+    const { prefixes = [] } = JSON.parse((await readBody(req)).toString() || '{}');
+    const gone = [];
+    for (const k of prefixes) { const f = path.join(STORE, dm[1], k); if (f.startsWith(STORE) && fs.existsSync(f)) { fs.unlinkSync(f); gone.push({ name: k, bucket_id: dm[1] }); } }
+    return send(res, 200, gone);
+  }
   const m = rest_.match(/^object\/(public\/)?([^/]+)\/(.+)$/);
   if (!m) return send(res, 404, { message: 'not found' });
   const [, pub, bucket, key] = m, file = path.join(STORE, bucket, decodeURIComponent(key));

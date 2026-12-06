@@ -2784,3 +2784,76 @@ begin
 end $$;
 revoke all on function public.dwc_occurrences(text, boolean, date, date, int, int), public.dwc_events(text, date, date, int, int) from public, anon;
 grant execute on function public.dwc_occurrences(text, boolean, date, date, int, int), public.dwc_events(text, date, date, int, int) to authenticated;
+
+-- ═════════════════════════════════════════════════════════════════════════
+-- v13: reviewer reference photos are the main images of each species
+--
+--   Identities on HerpWatch are confirmed by the expert reviewers of each pack, so their
+--   reference photos (not iNaturalist's) are what the app shows first.
+--   • species_media.is_cover: the photo used for the species' thumbnail and first in the
+--     gallery; at most one per species (setting a new cover clears the old one). The Admin,
+--     or the reviewer who uploaded that photo, sets it.
+--   • species_media.pack_code: optional; a photo for one pack only (null = every pack).
+--   • pack_photos(region): per species of a pack, how many reviewer photos it has and its
+--     cover (dashboard "Photos" page, and the app's list thumbnails; open to everyone).
+--   • storage: reviewers can replace and delete the files they uploaded to the "species"
+--     bucket (the Admin already can do all); everyone can read that public bucket.
+--   Every upload, edit and delete of species_media is in the audit log (trigger from v5).
+-- ═════════════════════════════════════════════════════════════════════════
+alter table public.species_media add column if not exists is_cover boolean not null default false;
+alter table public.species_media add column if not exists pack_code text references public.regions(code) on delete set null;
+do $$ begin
+  if not exists (select 1 from pg_constraint where conname = 'species_media_cover_is_image') then
+    alter table public.species_media add constraint species_media_cover_is_image check (not is_cover or kind = 'image');
+  end if;
+end $$;
+-- one cover per species (an older duplicate keeps only the newest before the index is built)
+update public.species_media m set is_cover = false
+  where m.is_cover and exists (select 1 from public.species_media o where o.species_id = m.species_id and o.is_cover and o.created_at > m.created_at);
+create unique index if not exists species_media_one_cover on public.species_media(species_id) where is_cover;
+create index if not exists species_media_pack_idx on public.species_media(pack_code) where pack_code is not null;
+
+-- a new cover replaces the old one (runs as the owner so it can clear another reviewer's flag)
+create or replace function public.species_media_cover() returns trigger
+language plpgsql security definer set search_path = public as $$
+begin
+  if new.is_cover and (tg_op = 'INSERT' or not old.is_cover or old.species_id <> new.species_id) then
+    update public.species_media set is_cover = false where species_id = new.species_id and id <> new.id and is_cover;
+  end if;
+  return new;
+end $$;
+drop trigger if exists species_media_cover on public.species_media;
+create trigger species_media_cover before insert or update of is_cover, species_id on public.species_media
+  for each row execute function public.species_media_cover();
+
+-- photo coverage and cover of every species in a pack
+create or replace function public.pack_photos(p_region text)
+returns table(species_id text, photos int, cover_id uuid, cover_url text, cover_credit text, cover_license text)
+language sql security definer stable set search_path = public as $$
+  select c.species_id, count(m.id)::int,
+    (array_agg(m.id      order by m.is_cover desc, (m.pack_code = p_region) desc nulls last, m.sort, m.created_at))[1],
+    (array_agg(m.url     order by m.is_cover desc, (m.pack_code = p_region) desc nulls last, m.sort, m.created_at))[1],
+    (array_agg(m.credit  order by m.is_cover desc, (m.pack_code = p_region) desc nulls last, m.sort, m.created_at))[1],
+    (array_agg(m.license order by m.is_cover desc, (m.pack_code = p_region) desc nulls last, m.sort, m.created_at))[1]
+  from public.checklist c
+  left join public.species_media m on m.species_id = c.species_id and m.kind = 'image' and (m.pack_code is null or m.pack_code = p_region)
+  where c.region_code = p_region
+  group by c.species_id;
+$$;
+grant execute on function public.pack_photos(text) to anon, authenticated;
+
+-- storage: reviewers manage their own files in the species bucket
+do $$
+begin
+  drop policy if exists "species: read" on storage.objects;
+  create policy "species: read" on storage.objects for select using (bucket_id = 'species');
+  drop policy if exists "species: reviewer update own" on storage.objects;
+  create policy "species: reviewer update own" on storage.objects for update to authenticated
+    using (bucket_id = 'species' and public.is_reviewer() and owner = auth.uid())
+    with check (bucket_id = 'species' and public.is_reviewer() and owner = auth.uid());
+  drop policy if exists "species: reviewer delete own" on storage.objects;
+  create policy "species: reviewer delete own" on storage.objects for delete to authenticated
+    using (bucket_id = 'species' and public.is_reviewer() and owner = auth.uid());
+exception when insufficient_privilege then
+  raise notice 'Storage policies skipped (%). Add them under Storage → Policies.', sqlerrm;
+end $$;

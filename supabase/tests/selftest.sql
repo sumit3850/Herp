@@ -29,6 +29,10 @@ declare
   n bigint; v text; b boolean; j jsonb;
   T11 uuid := '00000000-0000-4000-8000-0000000a0011';  -- field user's road survey checklist (v11)
   vu_sp text; ok_sp text; n3 bigint;   -- v12
+  R2 uuid := '00000000-0000-4000-8000-00000000f006';  -- (v13) second reviewer
+  OB uuid := '00000000-0000-4000-8000-00000000f007';  -- (v13) plain observer
+  M1 uuid := '00000000-0000-4000-8000-000000130001'; M2 uuid := '00000000-0000-4000-8000-000000130002'; M3 uuid := '00000000-0000-4000-8000-000000130003';
+  ph_sp text; other_reg text;
   claims_anon constant text := '{"role":"anon"}';
 begin
   begin  -- everything below is undone by the exception at the end
@@ -943,6 +947,139 @@ begin
       r := r || jsonb_build_object('a','17 v12 taxonomy','t','split moves only the records inside the chosen region','ok', coalesce(b, false) and (j->>'observations')::int = 0,'d', j::text);
       reset role;
     exception when others then reset role; r := r || jsonb_build_object('a','17 v12','t','v12 checks','ok', false,'d', sqlerrm); end;
+
+    -- ── v13: reviewer reference photos (cover, pack coverage, own-only edits, storage) ──
+    begin
+      reset role;
+      perform set_config('request.jwt.claims', '', true); perform set_config('request.jwt.claim.sub', '', true);
+      insert into auth.users (id, email, raw_user_meta_data, aud, role) values
+        (R2, 'hwtest.review2@example.invalid', '{"username":"hwtest_rev2"}', 'authenticated', 'authenticated'),
+        (OB, 'hwtest.obs@example.invalid', '{"username":"hwtest_obs"}', 'authenticated', 'authenticated');
+      update public.profiles set role = 'reviewer' where id = R2;
+      update public.profiles set role = 'user' where id = OB;
+      select c.species_id into ph_sp from public.checklist c where c.region_code = g_region order by c.species_id limit 1;
+      select code into other_reg from public.regions where code <> g_region order by code limit 1;
+      -- reviewer 1 adds two photos
+      perform set_config('request.jwt.claims', json_build_object('sub', RV, 'role', 'authenticated')::text, true);
+      perform set_config('request.jwt.claim.sub', RV::text, true);
+      set local role authenticated;
+      begin
+        insert into public.species_media (id, species_id, kind, url, storage_path, credit, license, added_by) values
+          (M1, ph_sp, 'image', 'https://example.org/v13-1.webp', ph_sp || '/v13-1.webp', 'Test Reviewer', 'CC BY 4.0', RV),
+          (M3, ph_sp, 'image', 'https://example.org/v13-3.webp', '', 'Test Reviewer', 'CC BY 4.0', RV);
+        r := r || jsonb_build_object('a','18 v13 photos','t','a reviewer uploads reference photos with credit and licence','ok', true,'d', '');
+      exception when others then r := r || jsonb_build_object('a','18 v13 photos','t','a reviewer uploads reference photos with credit and licence','ok', false,'d', sqlerrm); end;
+      reset role;
+      -- reviewer 2 adds a photo and makes it the cover
+      perform set_config('request.jwt.claims', json_build_object('sub', R2, 'role', 'authenticated')::text, true);
+      perform set_config('request.jwt.claim.sub', R2::text, true);
+      set local role authenticated;
+      begin
+        insert into public.species_media (id, species_id, kind, url, credit, added_by, is_cover) values (M2, ph_sp, 'image', 'https://example.org/v13-2.webp', 'Second Reviewer', R2, true);
+        r := r || jsonb_build_object('a','18 v13 photos','t','any other reviewer can add photos too (and mark their own as cover)','ok', true,'d', '');
+      exception when others then r := r || jsonb_build_object('a','18 v13 photos','t','any other reviewer can add photos too (and mark their own as cover)','ok', false,'d', sqlerrm); end;
+      begin
+        insert into public.species_media (species_id, kind, url, added_by) values (ph_sp, 'image', 'https://example.org/v13-x.webp', RV);
+        r := r || jsonb_build_object('a','18 v13 photos','t','a reviewer cannot upload in another reviewer''s name','ok', false,'d', 'inserted');
+      exception when others then r := r || jsonb_build_object('a','18 v13 photos','t','a reviewer cannot upload in another reviewer''s name','ok', true,'d', sqlerrm); end;
+      reset role;
+      -- reviewer 1 cannot edit or delete reviewer 2's photo, but can edit and delete their own
+      perform set_config('request.jwt.claims', json_build_object('sub', RV, 'role', 'authenticated')::text, true);
+      perform set_config('request.jwt.claim.sub', RV::text, true);
+      set local role authenticated;
+      update public.species_media set credit = 'Stolen' where id = M2; get diagnostics n = row_count;
+      r := r || jsonb_build_object('a','18 v13 photos','t','a reviewer cannot edit another reviewer''s photo','ok', n = 0,'d', n || ' rows changed');
+      delete from public.species_media where id = M2; get diagnostics n = row_count;
+      r := r || jsonb_build_object('a','18 v13 photos','t','a reviewer cannot delete another reviewer''s photo','ok', n = 0,'d', n || ' rows deleted');
+      update public.species_media set sort = 5, credit = 'T. Reviewer' where id = M1; get diagnostics n = row_count;
+      r := r || jsonb_build_object('a','18 v13 photos','t','a reviewer reorders and edits the credit of their own photo','ok', n = 1,'d', n || ' rows changed');
+      delete from public.species_media where id = M3; get diagnostics n = row_count;
+      r := r || jsonb_build_object('a','18 v13 photos','t','a reviewer deletes their own photo','ok', n = 1,'d', n || ' rows deleted');
+      -- one cover per species: reviewer 1 makes their photo the cover, reviewer 2's flag is cleared
+      update public.species_media set is_cover = true where id = M1; get diagnostics n = row_count;
+      reset role;
+      select count(*) into n2 from public.species_media where species_id = ph_sp and is_cover;
+      select is_cover into b from public.species_media where id = M1;
+      r := r || jsonb_build_object('a','18 v13 photos','t','one cover per species: a new cover replaces the old one','ok', n = 1 and n2 = 1 and coalesce(b, false),'d', n2 || ' cover(s)');
+      begin
+        insert into public.species_media (species_id, kind, url, added_by, is_cover) values (ph_sp, 'image', 'https://example.org/v13-y.webp', AD, true),
+                                                                                       (ph_sp, 'image', 'https://example.org/v13-z.webp', AD, true);
+        select count(*) into n2 from public.species_media where species_id = ph_sp and is_cover;
+        r := r || jsonb_build_object('a','18 v13 photos','t','two covers in one statement still leave exactly one','ok', n2 = 1,'d', n2 || ' cover(s)');
+        delete from public.species_media where url in ('https://example.org/v13-y.webp', 'https://example.org/v13-z.webp');
+        update public.species_media set is_cover = true where id = M1;
+      exception when others then r := r || jsonb_build_object('a','18 v13 photos','t','two covers in one statement still leave exactly one','ok', false,'d', sqlerrm); end;
+      begin
+        insert into public.species_media (species_id, kind, url, added_by, is_cover) values (ph_sp, 'video', 'https://example.org/v13.mp4', AD, true);
+        r := r || jsonb_build_object('a','18 v13 photos','t','only a photo can be the cover','ok', false,'d', 'video accepted as cover');
+      exception when others then r := r || jsonb_build_object('a','18 v13 photos','t','only a photo can be the cover','ok', true,'d', sqlerrm); end;
+      -- the Admin can set any photo as cover and edit anyone's
+      perform set_config('request.jwt.claims', json_build_object('sub', AD, 'role', 'authenticated')::text, true);
+      perform set_config('request.jwt.claim.sub', AD::text, true);
+      set local role authenticated;
+      update public.species_media set is_cover = true, license = 'CC BY-NC 4.0' where id = M2; get diagnostics n = row_count;
+      reset role;
+      select (select is_cover from public.species_media where id = M2) and not (select is_cover from public.species_media where id = M1) into b;
+      r := r || jsonb_build_object('a','18 v13 photos','t','the Admin can choose any photo as cover and edit any photo','ok', n = 1 and coalesce(b, false),'d', n || ' rows changed');
+      -- observers cannot add photos or change the cover
+      perform set_config('request.jwt.claims', json_build_object('sub', OB, 'role', 'authenticated')::text, true);
+      perform set_config('request.jwt.claim.sub', OB::text, true);
+      set local role authenticated;
+      begin
+        insert into public.species_media (species_id, kind, url, added_by) values (ph_sp, 'image', 'https://example.org/v13-obs.webp', OB);
+        r := r || jsonb_build_object('a','18 v13 photos','t','observers cannot add reference photos','ok', false,'d', 'inserted');
+      exception when others then r := r || jsonb_build_object('a','18 v13 photos','t','observers cannot add reference photos','ok', true,'d', sqlerrm); end;
+      update public.species_media set is_cover = true where id = M1; get diagnostics n = row_count;
+      r := r || jsonb_build_object('a','18 v13 photos','t','observers cannot change the cover','ok', n = 0,'d', n || ' rows changed');
+      reset role;
+      -- a photo meant for another pack only
+      insert into public.species_media (species_id, kind, url, added_by, pack_code) values (ph_sp, 'image', 'https://example.org/v13-other.webp', R2, other_reg);
+      -- pack coverage, as a signed-out visitor
+      perform set_config('request.jwt.claims', claims_anon, true); perform set_config('request.jwt.claim.sub', '', true);
+      set local role anon;
+      select p.photos, p.cover_url = 'https://example.org/v13-2.webp' and p.cover_credit = 'Second Reviewer' into n, b from public.pack_photos(g_region) p where p.species_id = ph_sp;
+      select count(*) into n2 from public.pack_photos(g_region);
+      reset role;
+      select count(*) into n3 from public.species_media where species_id = ph_sp and kind = 'image' and (pack_code is null or pack_code = g_region);
+      r := r || jsonb_build_object('a','18 v13 photos','t','pack coverage: photo count and cover per species, open to everyone','ok',
+        n = n3 and coalesce(b, false) and n2 = (select count(*) from public.checklist where region_code = g_region),
+        'd', n || ' photos (expected ' || n3 || '), ' || n2 || ' species');
+      select exists (select 1 from public.species_media where url = 'https://example.org/v13-other.webp' and (pack_code is null or pack_code = g_region)) into b;
+      r := r || jsonb_build_object('a','18 v13 photos','t','a photo for another pack only is not counted in this pack','ok', not b and n3 = n,'d', '');
+      -- audit
+      select count(*) filter (where action = 'INSERT' and row_key = M1::text), count(*) filter (where action = 'DELETE' and row_key = M3::text) into n, n2
+        from public.audit_log where tbl = 'species_media';
+      r := r || jsonb_build_object('a','18 v13 photos','t','every photo upload and delete is in the audit log','ok', n = 1 and n2 = 1,'d', n || ' upload, ' || n2 || ' delete');
+      -- storage: reviewers delete only their own files in the species bucket
+      perform set_config('request.jwt.claims', json_build_object('sub', RV, 'role', 'authenticated')::text, true);
+      perform set_config('request.jwt.claim.sub', RV::text, true);
+      set local role authenticated;
+      begin
+        insert into storage.objects (bucket_id, name, owner) values ('species', ph_sp || '/hwtest-v13.webp', RV);
+        r := r || jsonb_build_object('a','18 v13 photos','t','storage: reviewers upload to the species bucket','ok', true,'d', '');
+      exception when others then r := r || jsonb_build_object('a','18 v13 photos','t','storage: reviewers upload to the species bucket','ok', false,'d', sqlerrm); end;
+      reset role;
+      perform set_config('request.jwt.claims', json_build_object('sub', R2, 'role', 'authenticated')::text, true);
+      perform set_config('request.jwt.claim.sub', R2::text, true);
+      set local role authenticated;
+      delete from storage.objects where bucket_id = 'species' and name = ph_sp || '/hwtest-v13.webp'; get diagnostics n = row_count;
+      r := r || jsonb_build_object('a','18 v13 photos','t','storage: a reviewer cannot delete another reviewer''s file','ok', n = 0,'d', n || ' deleted');
+      reset role;
+      perform set_config('request.jwt.claims', json_build_object('sub', OB, 'role', 'authenticated')::text, true);
+      perform set_config('request.jwt.claim.sub', OB::text, true);
+      set local role authenticated;
+      begin
+        insert into storage.objects (bucket_id, name, owner) values ('species', ph_sp || '/hwtest-v13-obs.webp', OB);
+        r := r || jsonb_build_object('a','18 v13 photos','t','storage: observers cannot upload species photos','ok', false,'d', 'uploaded');
+      exception when others then r := r || jsonb_build_object('a','18 v13 photos','t','storage: observers cannot upload species photos','ok', true,'d', sqlerrm); end;
+      reset role;
+      perform set_config('request.jwt.claims', json_build_object('sub', RV, 'role', 'authenticated')::text, true);
+      perform set_config('request.jwt.claim.sub', RV::text, true);
+      set local role authenticated;
+      delete from storage.objects where bucket_id = 'species' and name = ph_sp || '/hwtest-v13.webp'; get diagnostics n = row_count;
+      r := r || jsonb_build_object('a','18 v13 photos','t','storage: a reviewer deletes their own file','ok', n = 1,'d', n || ' deleted');
+      reset role;
+    exception when others then reset role; r := r || jsonb_build_object('a','18 v13','t','v13 checks','ok', false,'d', sqlerrm); end;
 
     raise exception 'HW_SELFTEST_DONE';
   exception when others then

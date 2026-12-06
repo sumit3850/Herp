@@ -2,7 +2,7 @@
 
 ## What the app is
 An eBird-style recorder for the **herpetofauna of the Andaman & Nicobar Islands** (the default pack), with no extra structures:
-**Home** (the landing page: avatar → Me, notifications bell, species search; checklist in progress; friends on an active trip; friends' latest observations with Lifer badges; "Log your first herp" when empty) · **Explore** (what is likely around now, Merlin-style species pages, map) · a raised round **+** in the middle (start a checklist in one tap, log a single observation, log a snake rescue) · **Life List** (lifers, bookmarks, import) · **Trips** (checklists not submitted / submitted, single observations, rescues, exports). **Me** (stats, packs, friends, settings) opens from the Home avatar; **Top 100** (leaderboard) from Home and Me.
+**Home** (the landing page: avatar → Me, notifications bell, species search; checklist in progress; friends on an active trip; friends' latest observations with Lifer badges; "Log your first herp" when empty) · **Explore** (the pack's checklist by category, Merlin-style species pages, map) · a raised round **+** in the middle (start a checklist in one tap, log a single observation, log a snake rescue) · **Life List** (lifers, bookmarks, import) · **Trips** (checklists not submitted / submitted, single observations, rescues, exports). **Me** (stats, packs, friends, settings) opens from the Home avatar; **Top 100** (leaderboard) from Home and Me.
 
 The structure follows the Agama app the owner liked, in HerpWatch's own design, but the recording checklist stays eBird-style.
 - **Explore**: a simple checklist of the chosen pack, nothing else (no hero, counts, "likely now", refine sheet or month bars). On top: a pack line (Change) and a map toggle, then a row of **category icons** (All, Snakes, Lizards, Geckos, Skinks, Crocodiles, Turtles, Frogs, Toads; only those present in the pack, with counts), then search and a family filter. Rows: photo · common name (endemics rufous) · "Venomous" in red · *scientific name*, grouped by family. Tap a species = its page. Icons are HerpWatch's own filled animal silhouettes (`CAT_ICON` in app.js), not generic UI icons. The header shows the logo only, no "HerpWatch" wordmark.
@@ -28,6 +28,12 @@ The structure follows the Agama app the owner liked, in HerpWatch's own design, 
 - Recording must be quick: **Start is one tap**; protocol, observers, duration, distance, complete-list and comments are asked at the end (submission page).
 - Forms show only the essentials (species, count, photos, notes); everything else goes under "More details".
 - Taps must respond instantly: never wait for GPS before reacting; refine the position in the background.
+
+## Offline and data safety
+- Unsent data (outbox, the checklist in progress) is stored in IndexedDB first with a localStorage mirror (`U.durSet`/`durGet`/`durPeek` in common.js); the newer copy wins. A `hw-storage-full` event shows a warning.
+- Me → **Save unsent data to a file** writes a JSON file (records and photos); **Restore from a file** reads it back. Use it before clearing a phone.
+- Photos keep their EXIF date and GPS (`U.readExif`); a new single observation takes them while When is still today.
+- `sw.js`: core files must cache or the old version stays active; the shell opens from cache after 3.5 s on a weak signal. Bump `CACHE` on every release.
 
 ## Privacy rules
 - Every record belongs to the account that made it (`user_id` can't change; RLS: users see only their own rows).

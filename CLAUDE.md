@@ -12,7 +12,7 @@ The structure follows the Agama app the owner liked, in HerpWatch's own design, 
 **Packs** (like eBird packs): a pack is a region's checklist (any country, state, district, island or area) published from the dashboard/server. The app lists the packs on the server, downloads them for offline use, and records checklists against the chosen pack. Default pack: Andaman & Nicobar Islands (`IN-AN`).
 
 ## Design preferences (from the owner)
-- **Original, not a copy** of Agama, eBird, Merlin or any other app. Light and professional, **not all green**: colour is used sparingly (actions, the selected state, endemics). The owner chose **palette A, slate & ocean blue**, and **logo 3, the Scale** (a hexagonal reptile scale with a keel, one half ocean blue, on a slate tile: `assets/icon.svg`; PNGs rendered from it).
+- **Original, not a copy** of Agama, eBird, Merlin or any other app. Light and professional, **not all green**: colour is used sparingly (actions, the selected state, endemics). The owner chose **palette A, slate & ocean blue**, and **logo 3, the Scale** exactly as on the options page: a hexagonal scale with a keel line and an up chevron, white on a slate tile (`assets/icon.svg`; PNGs rendered from it; icon URLs carry `?v=N`, bump it when the icon changes so installed phones refresh). The owner rejected a blue-shaded variant.
 - **No sidebars.** Navigation is a horizontal top bar on desktop and a bottom bar on phones, with the round + in the middle (a blue Record pill on desktop).
 - Keep the app simple and uncluttered: no repeated sections or duplicate stats.
 - **Professional, not boxy** (owner disliked the bordered, boxy look and the condensed number font): cards have no borders, only a soft shadow and 14px corners; lists use inset hairlines; family names are quiet uppercase labels, not grey bands; chips scroll sideways instead of wrapping; Explore opens with a plain pack line, no gradient header.
@@ -25,6 +25,10 @@ The structure follows the Agama app the owner liked, in HerpWatch's own design, 
 - **Dashboard** (`dashboard-app/` → `dashboard/`, at `/Herp/dashboard/`): Overview, Users (search, filters, counts, suspend/reinstate with reason, reviewer role, admin notes, all audited), Road-kill (Report: survey km, kills per 100 km by group/species/month/road, ~1 km hotspots, CSV; Surveys). Admin data only through SECURITY DEFINER RPCs that check the caller (schema v11).
 - It is a monitoring app: **no snakebite, hospital, anti-venom or rescue-helpline content.** A snake **rescue log** (for rescuers to record rescues and releases) is fine.
 - Red night mode in the recording screen (keeps night vision).
+- **Record my route** is optional (switch on Start, route button in the checklist bar, default in Me). With it off no track is kept, only the checklist location; distance is typed at the end or saved as unknown (never 0).
+- **Share as an image** (trip detail): 4:5 post, 9:16 story or square, slate header band; the type shrinks to 11 px and up to 4 columns so every species fits. Shows island/district only.
+- **About** page (Me › About): what makes HerpWatch different (expert reviewers per pack, not crowd votes), observer / reviewer / admin roles, becoming a reviewer, how the data serves conservation (road-kill hotspots, distribution, trends, rescues).
+- Submit page: no serial numbers; − / + on each species. Trip rows: common name once, scientific name below, status tag on the right.
 - Recording must be quick: **Start is one tap**; protocol, observers, duration, distance, complete-list and comments are asked at the end (submission page).
 - Forms show only the essentials (species, count, photos, notes); everything else goes under "More details".
 - Taps must respond instantly: never wait for GPS before reacting; refine the position in the background.

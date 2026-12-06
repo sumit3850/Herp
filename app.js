@@ -989,6 +989,7 @@ async function renderMe() {
       <div class="setrow col"><b>Species name display</b><div class="seg" id="me-names">${[['common', 'Common name'], ['sci', 'Scientific name'], ['both', 'Both']].map(([k, l]) => `<button data-k="${k}" class="${nameMode() === k ? 'on' : ''}">${l}</button>`).join('')}</div></div>
       <div class="setrow col"><b>Show distance in</b><div class="seg" id="me-units"><button data-k="km" class="${miles() ? '' : 'on'}">Kilometers</button><button data-k="mi" class="${miles() ? 'on' : ''}">Miles</button></div></div>
       <div class="setrow col"><b>Default privacy</b><div class="seg" id="me-priv">${Object.entries(PRIVACY).map(([k, l]) => `<button data-k="${k}" class="${U.lsGet('hw_privacy', 'public') === k ? 'on' : ''}">${esc(l.split(' (')[0])}</button>`).join('')}</div></div>
+      ${m.guest ? '' : `<div class="setrow col"><b>Data licence</b><span class="small muted">How your public records may be reused when they are shared with GBIF</span><div class="seg" id="me-lic">${['CC0', 'CC-BY', 'CC-BY-NC'].map((k) => `<button data-k="${k}" class="${U.lsGet('hw_lic_' + m.id, 'CC-BY') === k ? 'on' : ''}">${k.replace('CC-', 'CC ')}</button>`).join('')}</div></div>`}
       <div class="setrow col"><b>Appearance</b><div class="seg" id="me-theme"><button data-k="" class="${!theme ? 'on' : ''}">System</button><button data-k="light" class="${theme === 'light' ? 'on' : ''}">Light</button><button data-k="dark" class="${theme === 'dark' ? 'on' : ''}">Dark</button></div></div>
       ${m.role === 'reviewer' || m.role === 'admin' ? `<a class="setrow" href="dashboard/"><span class="grow"><b>Dashboard</b><br><span class="small muted">Review records, packs and checklists</span></span>${I('chevron-right')}</a>` : !m.guest ? `<button class="setrow" id="me-rev"><span class="grow"><b>Become a reviewer</b></span>${I('chevron-right')}</button>` : ''}
       <a class="setrow" href="feedback.html"><b class="grow">Send us feedback</b>${I('chevron-right')}</a>
@@ -1008,6 +1009,11 @@ async function renderMe() {
   seg('me-names', (k) => U.lsSet('hw_names', k)); seg('me-units', (k) => U.lsSet('hw_units', k)); seg('me-priv', (k) => U.lsSet('hw_privacy', k));
   seg('me-theme', (k) => { k ? U.lsSet('hw_theme', k) : localStorage.removeItem('hw_theme'); applyTheme(); });
   $('me-share').onclick = async () => { const url = location.href.split('#')[0]; try { if (navigator.share) await navigator.share({ title: HW.C.APP_NAME, text: 'Record reptiles and amphibians with ' + HW.C.APP_NAME, url }); else { await navigator.clipboard.writeText(url); toast('Link copied'); } } catch {} };
+  if ($('me-lic')) {
+    if (!U.lsGet('hw_lic_ok_' + m.id) && isOnline()) api.dataLicense().then((k) => { if (k !== U.lsGet('hw_lic_' + m.id, 'CC-BY')) { U.lsSet('hw_lic_' + m.id, k); U.lsSet('hw_lic_ok_' + m.id, 1); if (S.view === 'me') renderMe(); } else U.lsSet('hw_lic_ok_' + m.id, 1); }).catch(() => {});
+    $('me-lic').onclick = async (e) => { const b = e.target.closest('[data-k]'); if (!b) return; const old = U.lsGet('hw_lic_' + m.id, 'CC-BY'); U.lsSet('hw_lic_' + m.id, b.dataset.k); renderMe();
+      try { await api.setDataLicense(b.dataset.k); toast('Licence saved'); } catch { U.lsSet('hw_lic_' + m.id, old); renderMe(); toast('Could not save the licence. Try again online.'); } };
+  }
   $('me-bk').onclick = exportUnsent;
   $('me-bkin').onclick = importUnsent;
   $('me-sync').onclick = async () => { toast('Checking…'); await syncNow(); await loadCatalog(); await refreshPackList(); await loadPackEntries(PACK()); await loadMine(); toast(isOnline() ? 'Up to date' : 'Offline: try again with signal'); renderMe(); };

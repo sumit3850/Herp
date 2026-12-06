@@ -29,7 +29,13 @@ The structure follows the Agama app the owner liked, in HerpWatch's own design, 
 - Forms show only the essentials (species, count, photos, notes); everything else goes under "More details".
 - Taps must respond instantly: never wait for GPS before reacting; refine the position in the background.
 
-## Offline and data safety
+## Data quality and publishing (schema v12)
+- **Darwin Core** export on the dashboard (occurrence or sampling-event dataset, zip with meta.xml and an eml.xml template to fill in). Each user picks a data licence in Me (CC0 / CC BY / CC BY-NC, default CC BY); the dataset takes the most restrictive one.
+- **Review flags** (far from the pack's range, out of season, unusual counts…) and a **two-reviewer rule** for sensitive and IUCN CR/EN/VU species; one reviewer can't verify twice.
+- **Taxonomy**: `species_synonyms` (`data/synonyms.json`), Admin merge/split on the dashboard; each record keeps its original scientific name.
+- **Sensitive species** are automatic (IUCN CR/EN/VU or trade risk, Admin can override): public points generalised to ≥0.1°, place names hidden, optional embargo days.
+- **Backups**: `.github/workflows/backup.yml` makes an encrypted dump; needs the `SUPABASE_DB_URL` and `BACKUP_PASSPHRASE` secrets. Restore steps in README.
+
 - Unsent data (outbox, the checklist in progress) is stored in IndexedDB first with a localStorage mirror (`U.durSet`/`durGet`/`durPeek` in common.js); the newer copy wins. A `hw-storage-full` event shows a warning.
 - Me → **Save unsent data to a file** writes a JSON file (records and photos); **Restore from a file** reads it back. Use it before clearing a phone.
 - Photos keep their EXIF date and GPS (`U.readExif`); a new single observation takes them while When is still today.

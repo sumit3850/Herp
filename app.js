@@ -217,10 +217,10 @@ const elev = (f) => (f?.alt == null ? null : Math.round(f.alt));
 // go to the account that signs in next.
 const ownerId = () => (S.me && !S.me.guest ? S.me.id : null);
 const isMine = (x) => !x.owner || x.owner === ownerId();
-const rawSES = () => U.lsGet('hw_session', null);
+const rawSES = () => U.durPeek('hw_session', null);
 const SES = () => { const x = rawSES(); return x && isMine(x) ? x : null; };           // the session being recorded
-const saveSES = (s, durable = true) => { if (s && s.owner === undefined) s.owner = ownerId(); return durable ? U.durSet('hw_session', s) : U.lsSet('hw_session', s); };
-const rawOutbox = () => U.lsGet('hw_outbox', []);
+const saveSES = (s, durable = true) => { if (s && s.owner === undefined) s.owner = ownerId(); return durable ? U.durSet('hw_session', s) : U.memSet('hw_session', s); };
+const rawOutbox = () => U.durPeek('hw_outbox', []);
 const outbox = () => rawOutbox().filter(isMine);
 const saveOutbox = (mine) => U.durSet('hw_outbox', [...rawOutbox().filter((x) => !isMine(x)), ...mine.map((x) => ({ ...x, owner: x.owner ?? ownerId() }))]);
 function queue(item) {
@@ -929,6 +929,37 @@ async function openPackPicker(after, forExplore) {
 function renderTopPage() { $('top').innerHTML = '<div id="ex-top"></div>'; renderTop(); }
 
 // ═════════════════════════ ME (stats, life list, packs, settings) ═════════════════════════
+// ── escape hatch: unsent records (with their photos) to a file, and back ──
+const blobToDataURL = (b) => new Promise((ok) => { const r = new FileReader(); r.onload = () => ok(r.result); r.onerror = () => ok(null); r.readAsDataURL(b); });
+async function exportUnsent() {
+  const items = outbox(), ses = SES();
+  const obsOf = (x) => (x.kind === 'obs' ? [x.observation] : x.kind === 'session' ? x.observations : []);
+  const ids = [...new Set([...items.flatMap(obsOf), ...(ses?.observations || [])].flatMap((o) => (o._photos || []).filter((p) => !p.url).map((p) => p.id)))];
+  const photos = {};
+  for (const id of ids) { const b = await U.photoStore.get(id); if (b) photos[id] = await blobToDataURL(b); }
+  const data = { app: 'HerpWatch', kind: 'unsent-backup', version: 1, saved_at: new Date().toISOString(), user: S.me?.username || '', outbox: items, session: ses, photos };
+  U.download(`herpwatch-unsent-${ymd(new Date())}.json`, JSON.stringify(data), 'application/json');
+  toast(`Saved ${items.length} unsent item${items.length === 1 ? '' : 's'}${ses ? ' and the open checklist' : ''}${ids.length ? ` with ${Object.keys(photos).length} photos` : ''}`, 5000);
+}
+function importUnsent() {
+  const inp = document.createElement('input'); inp.type = 'file'; inp.accept = 'application/json,.json';
+  inp.onchange = async () => {
+    try {
+      const d = JSON.parse(await inp.files[0].text());
+      if (d.kind !== 'unsent-backup' || !Array.isArray(d.outbox)) throw new Error('This is not a HerpWatch backup file');
+      if (d.user && S.me?.username && d.user !== S.me.username && !confirm(`This file belongs to ${d.user}. Its records will be uploaded under your account (${S.me.username}). Continue?`)) return;
+      for (const [id, url] of Object.entries(d.photos || {})) { const b = await (await fetch(url)).blob(); await U.photoStore.put(id, b); }
+      const have = new Set(outbox().map((x) => x.kind + ':' + x.id));
+      const add = d.outbox.filter((x) => !have.has(x.kind + ':' + x.id)).map((x) => ({ ...x, owner: ownerId(), error: undefined }));
+      saveOutbox([...outbox(), ...add]);
+      if (d.session && !SES()) saveSES({ ...d.session, owner: ownerId() });
+      toast(`Restored ${add.length} item${add.length === 1 ? '' : 's'}${d.session && !SES() ? ' and an open checklist' : ''}`, 5000);
+      paintSync(); syncNow(); renderMe();
+    } catch (e) { toast(e.message, 6000); }
+  };
+  inp.click();
+}
+addEventListener('hw-storage-full', () => toast('This phone’s browser storage is nearly full. Your records are still saved, but upload them soon, or use Me → Save unsent data to a file.', 9000));
 async function renderMe() {
   const el = $('me'), m = S.me || {};
   const all = allMyObs().filter((o) => o.species_id && o.review_status !== 'rejected');
@@ -966,6 +997,7 @@ async function renderMe() {
       <button class="setrow" data-install><b class="grow">Install the app</b>${I('chevron-right')}</button>
     </div>
     <p class="small muted" style="margin:14px 2px">Sync: ${outbox().length ? `${outbox().length} waiting to upload` : 'everything uploaded'} · Pack updated ${dl[region] ? fmtDate(dl[region].at) : 'not downloaded'}</p>
+    <div class="row2" style="margin-bottom:8px"><button class="btn" id="me-bk">${I('download')} ${outbox().length || SES() ? `Save unsent data to a file (${outbox().length + (SES() ? 1 : 0)})` : 'Back up this phone’s data'}</button><button class="btn" id="me-bkin">${I('upload')} Restore from a file</button></div>
     <div class="row2"><button class="btn" id="me-sync">${I('refresh-cw')} Check for updates</button>${m.guest ? `<button class="btn primary" id="me-signin">Sign in</button>` : `<button class="btn" id="me-pw">Update password</button><button class="btn danger" id="me-out">Sign out</button>`}</div>`;
   $('me-pack').onclick = () => openPackPicker(() => renderMe());
   $('me-packs').onclick = openPacksManager;
@@ -976,6 +1008,8 @@ async function renderMe() {
   seg('me-names', (k) => U.lsSet('hw_names', k)); seg('me-units', (k) => U.lsSet('hw_units', k)); seg('me-priv', (k) => U.lsSet('hw_privacy', k));
   seg('me-theme', (k) => { k ? U.lsSet('hw_theme', k) : localStorage.removeItem('hw_theme'); applyTheme(); });
   $('me-share').onclick = async () => { const url = location.href.split('#')[0]; try { if (navigator.share) await navigator.share({ title: HW.C.APP_NAME, text: 'Record reptiles and amphibians with ' + HW.C.APP_NAME, url }); else { await navigator.clipboard.writeText(url); toast('Link copied'); } } catch {} };
+  $('me-bk').onclick = exportUnsent;
+  $('me-bkin').onclick = importUnsent;
   $('me-sync').onclick = async () => { toast('Checking…'); await syncNow(); await loadCatalog(); await refreshPackList(); await loadPackEntries(PACK()); await loadMine(); toast(isOnline() ? 'Up to date' : 'Offline: try again with signal'); renderMe(); };
   $('me-signin') && ($('me-signin').onclick = () => show('auth'));
   $('me-pw') && ($('me-pw').onclick = askNewPassword);
@@ -1340,11 +1374,25 @@ async function openObservation(opts = {}) {
       try {
         const r = await U.processPhoto(file), id = U.uid();
         await U.photoStore.put(id, r.blob);
-        o._photos.push({ id, feature: '', taken_at: r.taken_at, width: r.width, height: r.height, size_bytes: r.size_bytes, lat: o.lat, lng: o.lng });
+        o._photos.push({ id, feature: '', taken_at: r.taken_at, width: r.width, height: r.height, size_bytes: r.size_bytes, lat: r.exif_lat ?? o.lat, lng: r.exif_lng ?? o.lng });
+        if (!ses && isNew && !o._exifUsed && (r.exif_date || r.exif_lat != null)) await useExif(r);
       } catch (er) { toast('Photo: ' + er.message); }
     }
     e.target.value = ''; paintPhotos();
   };
+  /** a photo taken earlier: fill When (and Where, if the camera saved GPS) from it, unless the user already set them */
+  async function useExif(r) {
+    const w = whenOf(), msgs = [];
+    if (r.exif_date && !w.err && w.today && !(new Date(r.taken_at).toDateString() === new Date().toDateString())) {
+      const d = new Date(r.taken_at); dunno = false; pad0(d); if ($('o-clock')) $('o-clock').value = d.toTimeString().slice(0, 5); paintWhen(); msgs.push('date');
+    }
+    if (r.exif_lat != null && !o._regManual && !o._placeTyped) {
+      o._explicit = true; o._manual = true; o._nogps = false;   // stop the live GPS from replacing the photo's position
+      Object.assign(o, { lat: r.exif_lat, lng: r.exif_lng, accuracy_m: null, elevation_m: null }, await placeOf({ lat: r.exif_lat, lng: r.exif_lng, acc: 50 }));
+      if ($('o-lat')) { $('o-lat').value = o.lat; $('o-lng').value = o.lng; } paintLoc(); msgs.push('place');
+    }
+    if (msgs.length) { o._exifUsed = true; toast(`${msgs.join(' and ').replace(/^./, (c) => c.toUpperCase())} taken from the photo. Tap Change to correct.`, 5000); }
+  }
   // save
   $('o-save').onclick = async () => {
     manualPos();
@@ -2355,6 +2403,7 @@ function renderPackList() {
 
 // ═════════════════════════ boot ═════════════════════════
 (async function boot() {
+  if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});   // first, so guests and first sign-ins also get the offline copy
   applyTheme();
   $('brand').textContent = HW.C.APP_NAME; document.title = HW.C.APP_NAME + ' Field App'; $('tagline').textContent = HW.C.TAGLINE || '';
   $('auth-app').textContent = $('auth-name').textContent = HW.C.APP_NAME;
@@ -2377,6 +2426,5 @@ function renderPackList() {
   const h = location.hash.slice(1);
   if (new URLSearchParams(location.search).get('app') === 'roadkill' && !SES()) { U.lsSet('hw_last_type', 'road'); show('submit'); }   // road-kill launcher
   else if (!SES() && VIEWS[h]) show(h);
-  if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
 })();
 if (HW.CONFIGURED) { const s = document.createElement('script'); s.src = 'https://checkout.razorpay.com/v1/checkout.js'; s.async = true; document.head.appendChild(s); }

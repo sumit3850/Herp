@@ -1,21 +1,51 @@
-// HerpWatch service worker — offline-first app shell, network-first for data.
-const CACHE = 'hw-shell-v20';
-const SHELL = ['./', 'index.html', 'app.html', 'app.js', 'admin.html', 'style.css', 'common.js', 'config.js', 'data/seed.js', 'data/packs.js', 'assets/fonts/inter-latin-var.woff2', 'assets/fonts/inter-latin-ext-var.woff2', 'manifest.json', 'assets/icon.svg', 'assets/icons.js', 'install.js', 'assets/hero-herp.svg', 'assets/icon-192.png', 'assets/icon-512.png', 'feedback.html', 'roadkill.html', 'roadkill-manifest.json', 'assets/icon-roadkill-192.png',
+// HerpWatch service worker: offline-first app shell, network for data.
+const CACHE = 'hw-shell-v21';
+const CORE = ['app.html', 'app.js', 'common.js', 'config.js', 'data/packs.js', 'data/seed.js'];   // the app can't start without these
+const SHELL = [...CORE, './', 'index.html', 'admin.html', 'style.css', 'assets/fonts/inter-latin-var.woff2', 'assets/fonts/inter-latin-ext-var.woff2', 'manifest.json', 'assets/icon.svg', 'assets/icons.js', 'install.js', 'assets/hero-herp.svg', 'assets/icon-192.png', 'assets/icon-512.png', 'feedback.html', 'roadkill.html', 'roadkill-manifest.json', 'assets/icon-roadkill-192.png',
   'assets/hwmap.js', 'assets/gbif.js', 'data/geo/IN-AN.topo.json', 'data/geo/IN.topo.json', 'data/geo/world.topo.json',
   'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js'];
-self.addEventListener('install', (e) => { e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).catch(() => {})); self.skipWaiting(); });
-self.addEventListener('activate', (e) => { e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k.startsWith('hw-shell-') && k !== CACHE).map((k) => caches.delete(k))))); self.clients.claim(); });
+const LIMITS = { 'hw-media': 1500, 'hw-tiles': 800 };   // entries; the oldest go first
+
+// Each file is cached on its own. If a core file fails, the install fails and the previous version keeps working,
+// instead of activating a half-empty cache.
+self.addEventListener('install', (e) => {
+  e.waitUntil((async () => {
+    const c = await caches.open(CACHE);
+    const res = await Promise.allSettled(SHELL.map((u) => c.add(new Request(u, { cache: 'reload' }))));
+    const failedCore = CORE.filter((u) => res[SHELL.indexOf(u)].status === 'rejected');
+    if (failedCore.length) throw new Error('core files not cached: ' + failedCore.join(', '));
+    await self.skipWaiting();
+  })());
+});
+self.addEventListener('activate', (e) => { e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k.startsWith('hw-shell-') && k !== CACHE).map((k) => caches.delete(k)))).then(() => self.clients.claim())); });
+
+async function trim(name) {
+  const c = await caches.open(name), keys = await c.keys(), max = LIMITS[name];
+  if (max && keys.length > max) await Promise.all(keys.slice(0, keys.length - max).map((k) => c.delete(k)));
+}
+/** cache-first for things that never change at a URL (photos, calls, map tiles); only good responses are kept */
+function cacheFirst(e, name) {
+  e.respondWith(caches.open(name).then(async (c) => (await c.match(e.request)) || fetch(e.request).then((r) => {
+    if (r.ok || r.type === 'opaque') { c.put(e.request, r.clone()).then(() => trim(name)).catch(() => {}); }
+    return r;
+  })));
+}
+/** the app itself: try the network for ~3.5 s (so a new version arrives), then fall back to the cached copy (weak signal opens instantly from cache) */
+function shell(e) {
+  e.respondWith((async () => {
+    const cached = await caches.match(e.request, { ignoreSearch: e.request.mode === 'navigate' });
+    const net = fetch(e.request).then((r) => { if (r.ok) { const copy = r.clone(); caches.open(CACHE).then((c) => c.put(e.request, copy)); } return r; });
+    if (!cached) return net.catch(() => caches.match('app.html'));
+    const timeout = new Promise((ok) => setTimeout(() => ok(cached), 3500));
+    return Promise.race([net.catch(() => cached), timeout]);
+  })());
+}
 self.addEventListener('fetch', (e) => {
+  if (e.request.method !== 'GET') return;
   const u = new URL(e.request.url);
-  // species photos, calls and papers (public storage): cache-first so a downloaded field guide works with no signal
-  if (e.request.method === 'GET' && u.pathname.includes('/storage/v1/object/public/')) {
-    e.respondWith(caches.open('hw-media').then(async (c) => (await c.match(e.request)) || fetch(e.request).then((r) => { if (r.ok) c.put(e.request, r.clone()); return r; })));
-    return;
-  }
-  if (e.request.method !== 'GET' || u.hostname.endsWith('supabase.co') || u.hostname.includes('razorpay')) return;   // API: always network
-  if (u.hostname.includes('tile.openstreetmap.org') || u.hostname.includes('arcgisonline') || u.pathname.startsWith('/v2/map/') || u.hostname.endsWith('inaturalist-open-data.s3.amazonaws.com') || u.hostname === 'static.inaturalist.org') {   // also species photos and GBIF range tiles                          // map tiles: cache as you go
-    e.respondWith(caches.open('hw-tiles').then(async (c) => (await c.match(e.request)) || fetch(e.request).then((r) => { c.put(e.request, r.clone()); return r; })));
-    return;
-  }
-  e.respondWith(fetch(e.request).then((r) => { if (r.ok) { const copy = r.clone(); caches.open(CACHE).then((c) => c.put(e.request, copy)); } return r; }).catch(() => caches.match(e.request)));
+  if (u.pathname.includes('/storage/v1/object/public/')) return cacheFirst(e, 'hw-media');   // species photos, calls, papers
+  if (u.hostname.endsWith('supabase.co') || u.hostname.includes('razorpay') || u.hostname === 'api.gbif.org' || u.hostname === 'api.inaturalist.org') return;   // live data: always network (the app caches what it needs)
+  if (u.hostname.endsWith('inaturalist-open-data.s3.amazonaws.com') || u.hostname === 'static.inaturalist.org') return cacheFirst(e, 'hw-media');
+  if (u.hostname.includes('tile.openstreetmap.org') || u.hostname.includes('arcgisonline')) return cacheFirst(e, 'hw-tiles');   // only the website still uses tiles
+  shell(e);
 });

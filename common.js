@@ -139,12 +139,28 @@
   const idbGetv = async (store, k) => { const db = await idb(); if (!db) return null; return new Promise((res) => { try { const g = db.transaction(store).objectStore(store).get(k); g.onsuccess = () => res(g.result ?? null); g.onerror = () => res(null); } catch { res(null); } }); };
   const cacheSet = async (k, v) => { try { const c = await caches.open('hw_durable'); const u = '/__hw_durable/' + encodeURIComponent(k); v == null ? await c.delete(u) : await c.put(u, new Response(JSON.stringify(v), { headers: { 'content-type': 'application/json' } })); } catch {} };
   const cacheGet = async (k) => { try { const r = await (await caches.open('hw_durable')).match('/__hw_durable/' + encodeURIComponent(k)); return r ? r.json() : null; } catch { return null; } };
-  function durSet(k, v) { v == null ? (() => { try { localStorage.removeItem(k); } catch {} })() : lsSet(k, v); idbPut('kv', k, v); cacheSet(k, v); }
+  // IndexedDB is the main store for unsent records and the running checklist; an in-memory copy (kept as JSON, so every
+  // read is a fresh copy like localStorage) answers synchronous reads, and localStorage is only a quick-start mirror.
+  // When localStorage is full its copy is removed, so a stale mirror can never win over newer data.
+  const mem = {};
+  let storageFull = false;
+  function mirror(k, json) {
+    try { json == null ? localStorage.removeItem(k) : localStorage.setItem(k, json); }
+    catch (e) { try { localStorage.removeItem(k); } catch {} if (!storageFull) { storageFull = true; try { dispatchEvent(new CustomEvent('hw-storage-full')); } catch {} } console.warn('storage', e); }
+  }
+  /** fast write (memory + mirror) for very frequent saves; call durSet soon after */
+  function memSet(k, v) { const j = v == null ? null : JSON.stringify(v); mem[k] = j; mirror(k, j); try { localStorage.setItem(k + '@t', String(Date.now())); } catch {} }
+  function durSet(k, v) { memSet(k, v); const t = Date.now(); idbPut('kv', k, v); idbPut('kv', k + '@t', t); cacheSet(k, v); }
+  /** synchronous read: memory, else the localStorage mirror */
+  function durPeek(k, d = null) { if (k in mem) return mem[k] == null ? d : JSON.parse(mem[k]); return lsGet(k, d); }
   async function durGet(k) {
-    let v = lsGet(k, null); if (v != null) return v;
-    v = await idbGetv('kv', k); if (v != null) { lsSet(k, v); return v; }
-    v = await cacheGet(k); if (v != null) { lsSet(k, v); idbPut('kv', k, v); return v; }
-    return null;
+    if (k in mem) return durPeek(k);
+    let v = await idbGetv('kv', k);
+    const ls = lsGet(k, null), lsT = +(localStorage.getItem(k + '@t') || 0), idbT = +((await idbGetv('kv', k + '@t')) || 0);
+    if (ls != null && (v == null || lsT > idbT)) v = ls;   // a quick save after the last full save (e.g. a tap just before the app was closed)
+    if (v == null) v = await cacheGet(k);
+    if (v != null) { mem[k] = JSON.stringify(v); mirror(k, mem[k]); idbPut('kv', k, v); }
+    return v;
   }
   // photos taken offline live in IndexedDB until they are uploaded
   const photoStore = { put: (id, blob) => idbPut('photos', id, blob), get: (id) => idbGetv('photos', id), del: (id) => idbPut('photos', id, null) };
@@ -153,6 +169,40 @@
   const isStandalone = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
   const isInAppBrowser = () => /WhatsApp|FBAN|FBAV|FB_IAB|Instagram|Line\/|Telegram|Snapchat/i.test(navigator.userAgent || '');
 
+  /** EXIF from a JPEG: when it was taken (DateTimeOriginal, camera local time) and its GPS position, if the camera saved them */
+  async function readExif(file) {
+    try {
+      if (!/jpe?g/i.test(file.type || file.name || '')) return {};
+      const v = new DataView(await file.slice(0, 256 * 1024).arrayBuffer());
+      if (v.getUint16(0) !== 0xffd8) return {};
+      let o = 2;
+      while (o + 4 < v.byteLength) {
+        const mk = v.getUint16(o), len = v.getUint16(o + 2);
+        if (mk === 0xffe1 && v.getUint32(o + 4) === 0x45786966) return parseTiff(v, o + 10);
+        if ((mk & 0xff00) !== 0xff00) break; o += 2 + len;
+      }
+    } catch {}
+    return {};
+  }
+  function parseTiff(v, t) {
+    const le = v.getUint16(t) === 0x4949, u16 = (p) => v.getUint16(p, le), u32 = (p) => v.getUint32(p, le);
+    const ifd = (p) => { const n = u16(t + p), out = {}; for (let i = 0; i < n; i++) { const e = t + p + 2 + i * 12; out[u16(e)] = { type: u16(e + 2), count: u32(e + 4), at: e + 8 }; } return out; };
+    const str = (e) => { const p = e.count > 4 ? t + u32(e.at) : e.at; let s = ''; for (let i = 0; i < e.count - 1; i++) s += String.fromCharCode(v.getUint8(p + i)); return s; };
+    const rats = (e) => { const p = t + u32(e.at), r = []; for (let i = 0; i < e.count; i++) r.push(u32(p + i * 8) / (u32(p + i * 8 + 4) || 1)); return r; };
+    const out = {}, ifd0 = ifd(u32(t + 4));
+    if (ifd0[0x8769]) { const ex = ifd(u32(ifd0[0x8769].at)); const d = ex[0x9003] || ex[0x9004]; if (d) { const m = str(d).match(/^(\d{4}):(\d\d):(\d\d) (\d\d):(\d\d):(\d\d)/); if (m && +m[1] > 1900) out.taken_at = new Date(+m[1], +m[2] - 1, +m[3], +m[4], +m[5], +m[6]).toISOString(); } }
+    if (ifd0[0x8825]) {
+      const g = ifd(u32(ifd0[0x8825].at));
+      if (g[2] && g[4]) {
+        const dms = (a) => a[0] + a[1] / 60 + a[2] / 3600;
+        let lat = dms(rats(g[2])), lng = dms(rats(g[4]));
+        if (g[1] && str({ ...g[1], count: 2 }) === 'S') lat = -lat;
+        if (g[3] && str({ ...g[3], count: 2 }) === 'W') lng = -lng;
+        if (Math.abs(lat) <= 90 && Math.abs(lng) <= 180 && (lat || lng)) Object.assign(out, { lat: +lat.toFixed(6), lng: +lng.toFixed(6) });
+      }
+    }
+    return out;
+  }
   /** Shrink a camera photo to ≤1600 px JPEG and keep basic metadata */
   async function processPhoto(file) {
     const url = URL.createObjectURL(file);
@@ -162,7 +212,8 @@
     c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
     URL.revokeObjectURL(url);
     const blob = await new Promise((ok) => c.toBlob(ok, 'image/jpeg', 0.82));
-    return { blob, width: c.width, height: c.height, size_bytes: blob.size, taken_at: new Date(file.lastModified || Date.now()).toISOString(), original_name: file.name || '' };
+    const ex = await readExif(file);   // the canvas re-encode drops EXIF, so read it first and keep date + place
+    return { blob, width: c.width, height: c.height, size_bytes: blob.size, taken_at: ex.taken_at || new Date(file.lastModified || Date.now()).toISOString(), exif_date: !!ex.taken_at, exif_lat: ex.lat ?? null, exif_lng: ex.lng ?? null, original_name: file.name || '' };
   }
 
   // ───────── network truth + Supabase client ─────────
@@ -594,6 +645,6 @@
   window.HW = {
     C, SEED, DEMO: false, CONFIGURED, sb, net, isNetError, IUCN, VENOM, TOXIC, SURVEY_TYPES, STATUSES, EVIDENCE, LIFE_STAGES, SEXES, HABITATS, MICROHABITATS, BEHAVIOURS, GROUPS, GROUP_CLASS,
     api,
-    util: { durSet, durGet, photoStore, storageWorks, isStandalone, isInAppBrowser, uid, esc, rupees, lsGet, lsSet, haversineKm, trackKm, quoteFrom, locateRegions, placeName, processPhoto, toCSV, download, downloadXlsx, printReport },
+    util: { durSet, durGet, durPeek, memSet, storageIsFull: () => storageFull, photoStore, storageWorks, isStandalone, isInAppBrowser, uid, esc, rupees, lsGet, lsSet, haversineKm, trackKm, quoteFrom, locateRegions, placeName, processPhoto, toCSV, download, downloadXlsx, printReport },
   };
 })();

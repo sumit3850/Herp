@@ -1812,11 +1812,13 @@ function drawRange(s, ext, pub) {
   const m = HWMap.create(el, { label: `Where ${s.common} occurs` }); spPage.map = { m };
   const still = () => spPage.map?.m === m && $('sp-map') === el;
   const GBIF_C = '#e07b1a', HW_C = '#9c3b14', MY_C = '#1b7a4b';
-  let shaded = false, sum = '';
+  let shaded = false, sum = '', codes = new Set(), outN = 0;
+  const OUT_C = '#9aa3a8';
   const paintLeg = () => {
     if (!still()) return;
     leg.innerHTML = (shaded ? '<span><i style="background:rgba(10,123,101,.28)"></i>On the checklist</span>' : '')
       + (ext.gbif ? `<span><i style="background:${GBIF_C}"></i>GBIF records</span>` : '')
+      + (outN ? `<span><i style="background:#fff;box-shadow:inset 0 0 0 2px ${OUT_C}"></i>GBIF, outside the checklist range (${outN})</span>` : '')
       + (world ? '' : `<span><i style="background:${HW_C}"></i>HerpWatch records</span><span><i style="background:${MY_C}"></i>Yours</span>`)
       + (sum ? `<div class="tiny muted" style="flex-basis:100%">${esc(sum)}</div>` : '');
   };
@@ -1826,7 +1828,7 @@ function drawRange(s, ext, pub) {
     if (!world) {
       const P = window.HW_PACKDATA?.[pack], ps = P?.species.find((x) => x.id === s.id || x.sci === s.sci);
       const subs = P?.subpacks || { 'IN-AN': { 'IN-AN-SA': ['Andaman', 'Andaman & Nicobar'], 'IN-AN-NM': ['Andaman', 'Andaman & Nicobar'], 'IN-AN-NI': ['Nicobar', 'Andaman & Nicobar'] } }[pack];   // as in data/packs/IN-AN.json (packs.js leaves subpacks out)
-      const codes = new Set([...Object.entries(subs || {}).filter(([, names]) => ps?.range && names.includes(ps.range)).map(([c]) => c),
+      codes = new Set([...Object.entries(subs || {}).filter(([, names]) => ps?.range && names.includes(ps.range)).map(([c]) => c),
         ...(s.regions || []).filter((c) => c.startsWith(pack + '-'))]);
       if (codes.size) { m.highlight(codes); shaded = true; }
       m.points('hw', (pub || []).map((o) => ({ lat: o.lat, lng: o.lng, color: HW_C, label: `${fmtDate(o.observed_at)}${o.location_name ? ' · ' + o.location_name : ''}` })), { r: 4.5 });
@@ -1838,8 +1840,12 @@ function drawRange(s, ext, pub) {
     HWGbif.forSpecies({ key: ext.gbif, region: reg, sci: s.sci, family: s.family }).then((r) => {
       if (!still()) return;
       const basis = { HUMAN_OBSERVATION: 'Observation', PRESERVED_SPECIMEN: 'Museum specimen', MATERIAL_SAMPLE: 'Sample', MATERIAL_CITATION: 'Published record', MACHINE_OBSERVATION: 'Machine observation', OCCURRENCE: 'Record', OBSERVATION: 'Observation' };
-      m.points('gbif', r.kept.map((k) => ({ lat: k.lat, lng: k.lng, color: GBIF_C,
-        html: `<b>GBIF record</b><br>${k.year || 'Year not given'} · ${esc(basis[k.basis] || k.basis || '')}${k.dataset ? `<br><span style="opacity:.75">${esc(String(k.dataset).slice(0, 80))}</span>` : ''}<br><a href="https://www.gbif.org/occurrence/${encodeURIComponent(k.id)}" target="_blank" rel="noopener">View on GBIF</a>` })), { r: 4.5 });
+      // a GBIF point on an island of a district where the pack does NOT list the species is doubtful (old name, misidentification): shown hollow and counted apart
+      const distOf = (k) => { let best = null, bd = 30; for (const f of reg.parts || []) { const d = HWMap.geo.distKm(f, k.lng, k.lat, 30); if (d < bd) { bd = d; best = f; } } return best?.props?.district || best?.props?.code || null; };
+      const outside = (k) => !world && codes.size && (() => { const d = distOf(k); return d && !codes.has(d); })();
+      outN = 0; for (const k of r.kept) if ((k._out = !!outside(k))) outN++;
+      m.points('gbif', r.kept.map((k) => ({ lat: k.lat, lng: k.lng, color: k._out ? OUT_C : GBIF_C, hollow: k._out,
+        html: `<b>GBIF record</b><br>${k.year || 'Year not given'} · ${esc(basis[k.basis] || k.basis || '')}${k.dataset ? `<br><span style="opacity:.75">${esc(String(k.dataset).slice(0, 80))}</span>` : ''}${k._out ? '<br><b>Outside the range in this pack’s checklist: possibly an old name or a misidentification</b>' : ''}<br><a href="https://www.gbif.org/occurrence/${encodeURIComponent(k.id)}" target="_blank" rel="noopener">View on GBIF</a>` })), { r: 4.5 });
       m.setCredit(r.credit);
       if (world && r.kept.length) m.fit(r.kept, { pad: 28, minKm: 2500 });
       sum = world ? r.summary.replace('GBIF records checked', 'GBIF records worldwide checked') : r.summary;
@@ -1942,6 +1948,7 @@ $('forgot').onclick = async () => {
 async function afterLogin() {
   S.region = U.lsGet('hw_region', PACK());
   await Promise.all([loadUser(), loadChecklist(PACK()), loadMine()]);
+  if (isOnline() && S.me && !S.me.guest) api.touchLastSeen();   // "last active" on the dashboard (the server writes at most every 10 min)
   refreshPackList(); loadPackEntries(PACK()).then(() => { if (S.view === 'explore') renderExplore(); });
   syncNow(); startLive();
   api.dbVersion().then((v) => { S.dbv = v; if (v < 5 && S.view === 'me') renderMe(); }).catch(() => {});

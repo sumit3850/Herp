@@ -267,7 +267,7 @@
           p.dataset.layer = id;
         } else {
           const g = mk('g', {}, gPts); g.dataset.layer = id;
-          for (const q of L.pts) { const [x, y] = P(q.lat, q.lng); const c = mk('circle', { cx: R5(x), cy: R5(y), r: 1, fill: q.color || L.o.color || '#c2352b' }, g); if (L.o.stroke) c.style.stroke = L.o.stroke; }
+          for (const q of L.pts) { const [x, y] = P(q.lat, q.lng); const col = q.color || L.o.color || '#c2352b'; const c = mk('circle', { cx: R5(x), cy: R5(y), r: 1, fill: q.hollow ? 'var(--hwm-land, #fff)' : col }, g); if (q.hollow) { c.style.stroke = col; c.style.strokeWidth = '2px'; } else if (L.o.stroke) c.style.stroke = L.o.stroke; }
         }
       }
       st.kR = 0;

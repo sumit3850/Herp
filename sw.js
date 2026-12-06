@@ -1,5 +1,5 @@
 // HerpWatch service worker — offline-first app shell, network-first for data.
-const CACHE = 'hw-shell-v19';
+const CACHE = 'hw-shell-v20';
 const SHELL = ['./', 'index.html', 'app.html', 'app.js', 'admin.html', 'style.css', 'common.js', 'config.js', 'data/seed.js', 'data/packs.js', 'assets/fonts/inter-latin-var.woff2', 'assets/fonts/inter-latin-ext-var.woff2', 'manifest.json', 'assets/icon.svg', 'assets/icons.js', 'install.js', 'assets/hero-herp.svg', 'assets/icon-192.png', 'assets/icon-512.png', 'feedback.html', 'roadkill.html', 'roadkill-manifest.json', 'assets/icon-roadkill-192.png',
   'assets/hwmap.js', 'assets/gbif.js', 'data/geo/IN-AN.topo.json', 'data/geo/IN.topo.json', 'data/geo/world.topo.json',
   'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js'];

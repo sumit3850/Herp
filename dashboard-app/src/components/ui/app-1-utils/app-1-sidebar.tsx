@@ -32,13 +32,14 @@ export interface App1SidebarProps {
   allowed?: NavId[];
 }
 
-/** Brand mark: a coiled snake in the forest-green tile. */
+/** Brand mark: the HerpWatch Scale (hexagonal keeled scale) on a slate tile. */
 export function BrandMark({ className = "size-9" }: { className?: string }) {
   return (
     <svg viewBox="0 0 512 512" className={className} aria-hidden>
-      <rect width="512" height="512" rx="116" fill="var(--primary)" />
-      <path d="M156 362c0-62 46-92 100-106s100-44 100-106" fill="none" stroke="var(--primary-foreground)" strokeWidth="46" strokeLinecap="round" />
-      <circle cx="356" cy="150" r="10" fill="var(--primary)" />
+      <rect width="512" height="512" rx="116" fill="#1b2430" />
+      <g fill="none" stroke="#fff" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" transform="translate(96 96) scale(13.333)">
+        <path d="M12 3l7.5 4.3v9.4L12 21l-7.5-4.3V7.3z" /><path d="M12 7.5v9" /><path d="M8.6 9.5 12 7.5l3.4 2" />
+      </g>
     </svg>
   );
 }

@@ -16,7 +16,7 @@ export type MediaKind = "image" | "video" | "audio" | "paper";
 export interface SpeciesMedia { id: string; species_id: string; kind: MediaKind; url: string; storage_path: string; title: string; caption: string; credit: string; license: string; citation: string; doi: string; year: number | null; sort: number; added_by: string | null; created_at: string }
 
 const KINDS: Record<MediaKind, { label: string; icon: typeof ImageIcon; accept: string; hint: string }> = {
-  image: { label: "Photo", icon: ImageIcon, accept: "image/*", hint: "Reference photo shown in the species gallery (JPG/PNG/WebP)." },
+  image: { label: "Photo", icon: ImageIcon, accept: "image/*", hint: "Reference photo shown in the species gallery. Easier on the Photos page: drag several in at once, they are resized for the app, and you can pick the cover." },
   video: { label: "Video", icon: Film, accept: "video/*", hint: "Upload an MP4/WebM, or paste a YouTube link." },
   audio: { label: "Call (audio)", icon: Music, accept: "audio/*", hint: "Frog calls etc. (MP3/M4A/WAV/OGG)." },
   paper: { label: "Research paper", icon: FileText, accept: "application/pdf", hint: "Upload the PDF (if the licence allows) or link to the publisher / DOI." },

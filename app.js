@@ -1106,6 +1106,7 @@ async function downloadState(code, onStep = () => {}) {
     for (const im of sp.images || []) urls.add(typeof im === 'string' ? im : im.url);
     try { const m = await api.speciesMedia(id); MEDIA_CACHE[id] = m; U.lsSet('hw_media_' + id, m); for (const x of m) if (x.kind === 'image' || x.kind === 'audio') urls.add(x.url); } catch {}
   }
+  try { const cv = await api.packPhotos(code); U.lsSet('hw_covers_' + code, cv); if (COVERS.code === code) COVERS.map = cv; for (const k in cv) if (cv[k].url) urls.add(cv[k].url); } catch {}
   try {
     const c = await caches.open('hw-media');
     let k = 0;
@@ -1751,16 +1752,33 @@ const thumbObserver = 'IntersectionObserver' in window ? new IntersectionObserve
   for (const it of items) {
     if (!it.isIntersecting) continue;
     const el = it.target; thumbObserver.unobserve(el);
-    extBasic(el.dataset.sci).then((x) => { if (x?.photo?.sq || x?.photo?.url) el.innerHTML = `<img src="${esc(x.photo.url || x.photo.sq)}" alt="" loading="lazy">`; });
+    Promise.resolve(packCovers() && COVERS.p).then(() => {
+      const cv = coverOf(el.dataset.id);
+      if (cv) { el.innerHTML = `<img src="${esc(cv.url)}" alt="" loading="lazy">`; return; }
+      extBasic(el.dataset.sci).then((x) => { if (x?.photo?.sq || x?.photo?.url) el.innerHTML = `<img src="${esc(x.photo.url || x.photo.sq)}" alt="" loading="lazy">`; });
+    });
   }
 }, { rootMargin: '200px' }) : null;
 function lazyThumbs(root) { if (thumbObserver) root.querySelectorAll('[data-sci]').forEach((el) => thumbObserver.observe(el)); }
+// ── reviewer reference photos (database v13): the pack's cover photos, used as list thumbnails before iNaturalist;
+//    kept on the phone (hw_covers_<pack>) and their files cached by sw.js (hw-media), so they work offline ──
+const COVERS = { code: null, map: {}, p: null };
+function packCovers(code = PACK()) {
+  if (COVERS.code !== code) { COVERS.code = code; COVERS.map = U.lsGet('hw_covers_' + code, {}) || {}; COVERS.p = null; }
+  if (!COVERS.p && isOnline()) {
+    COVERS.p = api.packPhotos(code).then((m) => { if (COVERS.code === code) COVERS.map = m; try { U.lsSet('hw_covers_' + code, m); } catch {} return m; }).catch(() => COVERS.map);
+  }
+  return COVERS.map;
+}
+const coverOf = (id) => { const c = id && packCovers()[id]; return c?.url ? c : null; };
 function listThumb(s) {
+  const cv = coverOf(s.id);
+  if (cv) return `<span class="th"><img src="${esc(cv.url)}" alt="" loading="lazy"></span>`;
   const own = S.unlocked[s.id]?.images?.[0], url = typeof own === 'string' ? own : own?.url;
   if (url) return `<span class="th">${'<img src="' + esc(url) + '" alt="" loading="lazy">'}</span>`;
   const c = EXT.mem[extKey(s.sci || '')] || U.lsGet(extKey(s.sci || ''), null);
   if (c?.photo) return `<span class="th"><img src="${esc(c.photo.url || c.photo.sq)}" alt="" loading="lazy"></span>`;
-  return `<span class="th" data-sci="${esc(s.sci || '')}">${mono(s)}</span>`;
+  return `<span class="th" data-sci="${esc(s.sci || '')}" data-id="${esc(s.id || '')}">${mono(s)}</span>`;
 }
 
 // ═════════════════════════ species page (Merlin-style) ═════════════════════════
@@ -1776,9 +1794,12 @@ async function renderSpeciesPage() {
   let pub = null, notes = U.lsGet('hw_notes_' + id, []);
   const draw = () => {
     const own = (f?.images || []).map((i) => (typeof i === 'string' ? { url: i } : i)).filter((i) => i.url);
-    const mimg = media.filter((m) => m.kind === 'image').map((m) => ({ url: m.url, credit: m.credit, license: m.license, caption: m.caption || m.title }));
-    const inat = (ext.photos?.length ? ext.photos : ext.photo ? [ext.photo] : []).map((p) => ({ url: p.url, credit: p.att, src: 'iNaturalist' }));
-    const imgs = [...own, ...mimg, ...inat];
+    const mimg = media.filter((m) => m.kind === 'image' && (!m.pack_code || m.pack_code === PACK()))
+      .sort((a, b) => (b.is_cover ? 1 : 0) - (a.is_cover ? 1 : 0) || (a.sort || 0) - (b.sort || 0) || String(a.created_at).localeCompare(String(b.created_at)))
+      .map((m) => ({ url: m.url, credit: m.credit, license: m.license, caption: m.caption || m.title, rv: true }));
+    if (!mimg.length && coverOf(id)) { const cv = coverOf(id); mimg.push({ url: cv.url, credit: cv.credit, license: cv.license, rv: true }); }
+    const inat = mimg.length >= 3 ? [] : (ext.photos?.length ? ext.photos : ext.photo ? [ext.photo] : []).map((p) => ({ url: p.url, credit: p.att, src: 'iNaturalist' }));
+    const imgs = [...mimg, ...own, ...inat];
     const videos = media.filter((m) => m.kind === 'video'), calls = media.filter((m) => m.kind === 'audio'), papers = media.filter((m) => m.kind === 'paper');
     const mine = allMyObs().filter((o) => o.species_id === id && o.review_status !== 'rejected').sort((a, b) => a.observed_at.localeCompare(b.observed_at));
     const ownText = [f?.id_notes, f?.behaviour].filter(Boolean).join(' ');
@@ -1793,7 +1814,7 @@ async function renderSpeciesPage() {
     const fact = (k, v) => (v ? `<div><span>${k}</span><b>${esc(v)}</b></div>` : '');
     el.innerHTML = `
       <div class="sp-hero">
-        <div class="sp-gal" id="sp-gal">${imgs.length ? imgs.map((i) => `<figure><img src="${esc(i.url)}" alt="${esc(s.common)}" loading="lazy">${i.credit || i.caption ? `<figcaption>${esc([i.caption, i.credit && (i.src ? i.credit : '© ' + i.credit), i.license, i.src].filter(Boolean).join(' · '))}</figcaption>` : ''}</figure>`).join('') : `<figure class="nophoto">${mono(s, true)}</figure>`}</div>
+        <div class="sp-gal" id="sp-gal">${imgs.length ? imgs.map((i) => `<figure><img src="${esc(i.url)}" alt="${esc(s.common)}" loading="lazy">${i.credit || i.caption || i.rv ? `<figcaption>${esc((i.rv ? [i.caption, i.credit && 'Photo: ' + i.credit, 'HerpWatch reviewer', i.license] : [i.caption, i.credit && (i.src ? i.credit : '© ' + i.credit), i.license, i.src]).filter(Boolean).join(' · '))}</figcaption>` : ''}</figure>`).join('') : `<figure class="nophoto">${mono(s, true)}</figure>`}</div>
         <button class="sp-fab l" id="sp-back" aria-label="Back">${I('arrow-right', 'rot-left')}</button>
         <button class="sp-fab r" id="sp-share" aria-label="Share">${I('share')}</button>
       </div>

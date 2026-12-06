@@ -10,6 +10,7 @@ import {
   Inbox,
   LayoutDashboard,
   History,
+  Images,
   Map,
   MessageSquare,
   Route,
@@ -21,7 +22,7 @@ import {
 import type { ChartConfig } from "@/components/ui/chart";
 
 /* Navigation shared by the App1 demo and the live HerpWatch dashboard. */
-export type NavId = "overview" | "submissions" | "checklists" | "species" | "roadkill" | "users" | "packs" | "map" | "reports" | "audit" | "feedback" | "proposals" | "regions" | "settings" | "taxonomy" | "export";
+export type NavId = "overview" | "submissions" | "checklists" | "species" | "roadkill" | "users" | "packs" | "map" | "reports" | "audit" | "feedback" | "proposals" | "regions" | "settings" | "taxonomy" | "export" | "photos";
 export const app1Nav: { group: string; items: { id: NavId; label: string; icon: LucideIcon }[] }[] = [
   { group: "Monitor", items: [
     { id: "overview", label: "Overview", icon: LayoutDashboard },
@@ -33,6 +34,7 @@ export const app1Nav: { group: string; items: { id: NavId; label: string; icon: 
   { group: "Manage", items: [
     { id: "checklists", label: "Checklists", icon: ClipboardCheck },
     { id: "species", label: "Species", icon: BookOpen },
+    { id: "photos", label: "Photos", icon: Images },
     { id: "taxonomy", label: "Taxonomy", icon: GitMerge },
     { id: "proposals", label: "Proposals", icon: GitPullRequest },
     { id: "regions", label: "Regions", icon: Globe2 },

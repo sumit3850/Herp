@@ -502,6 +502,12 @@
     async myRescues() { need(); const m = await me(); const r = await sb.from('rescues').select('*').eq('user_id', m.id).order('rescued_at', { ascending: false }).limit(2000); return r.error ? [] : r.data; },
     async nearbySpecies(lat, lng, km = 10, days = 3650) { need(); return ok(await sb.rpc('nearby_species', { p_lat: lat, p_lng: lng, p_km: km, p_days: days })); },
     async speciesMedia(id) { need(); return ok(await sb.from('species_media').select('*').eq('species_id', id).order('kind').order('sort').order('created_at')); },
+    /** database v13: per species of a pack, the number of reviewer photos and the cover ({ species_id: { url, credit, license, photos } }) */
+    async packPhotos(code) {
+      need(); const { data, error } = await sb.rpc('pack_photos', { p_region: code });
+      if (error) { if (/pack_photos|function|schema cache/i.test(error.message)) return {}; throw new Error(error.message); }   // older database: no reviewer covers yet
+      return Object.fromEntries((data || []).map((r) => [r.species_id, { photos: r.photos, id: r.cover_id, url: r.cover_url, credit: r.cover_credit || '', license: r.cover_license || '' }]));
+    },
     async publicStats() { need(); return ok(await sb.rpc('public_stats')); },
     async publicPoints() { need(); return ok(await sb.rpc('public_points')); },
     async publicTracks() { need(); return ok(await sb.rpc('public_tracks')); },
@@ -621,9 +627,25 @@
         if (error) throw new Error(/row-level|policy|not authorized/i.test(error.message) ? 'Upload refused: the species storage policy is missing (re-run setup.sql) or you are not a reviewer.' : error.message);
         return { url: sb.storage.from('species').getPublicUrl(path).data.publicUrl, storage_path: path };
       },
-      async addMedia(m) { need(); const me_ = await me(); return ok(await sb.from('species_media').insert({ ...pick(m, ['species_id', 'kind', 'url', 'storage_path', 'title', 'caption', 'credit', 'license', 'citation', 'doi', 'year', 'sort']), added_by: me_.id }).select().single()); },
-      async updateMedia(id, patch) { need(); ok(await sb.from('species_media').update(pick(patch, ['title', 'caption', 'credit', 'license', 'citation', 'doi', 'year', 'sort'])).eq('id', id)); },
-      async deleteMedia(id) { need(); ok(await sb.from('species_media').delete().eq('id', id)); },
+      async addMedia(m) { need(); const me_ = await me(); return ok(await sb.from('species_media').insert({ ...pick(m, ['species_id', 'kind', 'url', 'storage_path', 'title', 'caption', 'credit', 'license', 'citation', 'doi', 'year', 'sort', 'is_cover', 'pack_code']), added_by: me_.id }).select().single()); },
+      async updateMedia(id, patch) {
+        need(); const r = ok(await sb.from('species_media').update(pick(patch, ['title', 'caption', 'credit', 'license', 'citation', 'doi', 'year', 'sort', 'is_cover', 'pack_code'])).eq('id', id).select('id'));
+        if (!r.length) throw new Error('Not changed: you can edit only the photos you uploaded.');
+      },
+      /** delete a media row and, when it was uploaded here, its file (reviewers: their own; Admin: any) */
+      async deleteMedia(id) {
+        need(); const r = ok(await sb.from('species_media').delete().eq('id', id).select('storage_path'));
+        if (!r.length) throw new Error('Not deleted: you can delete only the photos you uploaded.');
+        const path = r[0].storage_path;
+        if (path) { try { await sb.storage.from('species').remove([path]); } catch (e) { console.warn('species file left in storage', path, e); } }
+      },
+      /** database v13: all photos of these species (the dashboard's Photos page) */
+      async mediaFor(ids, kind = 'image') {
+        need(); const out = [];
+        for (let i = 0; i < ids.length; i += 150) out.push(...ok(await sb.from('species_media').select('*').eq('kind', kind).in('species_id', ids.slice(i, i + 150)).order('sort').order('created_at')));
+        return out;
+      },
+      async setCover(id, on = true) { return api.admin.updateMedia(id, { is_cover: !!on }); },
       async speciesNotes(status = null) { need(); let q = sb.from('species_notes').select('*').order('created_at', { ascending: false }).limit(1000); if (status) q = q.eq('status', status); return ok(await q); },
       async addSpeciesNote(n) { need(); const m = await me(); return ok(await sb.from('species_notes').insert({ species_id: n.species_id, section: n.section || 'description', body: n.body, sources: n.sources || '', author_id: m.id }).select().single()); },
       async updateSpeciesNote(id, patch) { need(); ok(await sb.from('species_notes').update(pick(patch, ['body', 'sources', 'section'])).eq('id', id)); },

@@ -97,6 +97,7 @@ An EST-style operations dashboard built on the shadcn **App1** layout: a collaps
 - **Observations.** Every observation and session, filtered by status, region (incl. districts and islands), survey type, dates and text; off-checklist records flagged. The review panel shows photos, map and all fields, the observer’s original ID, and the review history, with **Verify, Needs ID, Ask for info, Change ID, Suggest ID, Duplicate, Reject, Comment, Re-open**. CSV export.
 - **Checklists.** Reviewers add species and set status; only the Admin removes. Paste a published list, copy another region, export CSV.
 - **Species media.** Admin and reviewers add **photos, videos, calls (audio) and research papers** to any species: upload a file (stored in the `species` bucket, up to 50 MB) or paste a link (YouTube, publisher, DOI), with title, credit, licence, caption, full reference and year. Table `species_media`; photos, videos and calls follow the pack rules, papers are public. Reviewers can remove their own items; the Admin can remove any.
+- **Photos** (database v13). One page per pack listing its species with the number of reviewer photos, a *No photo yet* filter, and drag-and-drop or multi-file upload onto a species. Photos are resized in the browser to 1600 px WebP/JPEG (about 300 KB, location data removed), credited with the reviewer's chosen name and licence (remembered), and can be reordered and given a **cover** (one per species: the app's thumbnail and first gallery photo). Reviewers edit and delete only their own photos (the file is removed from storage too); the Admin can edit all; every change is in the audit log. In the app, reviewer photos come first on the species page ("Photo: name · HerpWatch reviewer · licence"); iNaturalist photos are added only when a species has fewer than three. `pack_photos(region)` gives each species' photo count and cover.
 - **Species.** Admin: full editing incl. taxonomy (genus, order, group, authority) and bulk import. Reviewers: *Annotate* (distribution, habitat, endemic, IUCN, sensitive, reference photos, references).
 - **Darwin Core** (reviewers and Admin): export for GBIF: `occurrence.txt` and `event.txt` (tab-separated) with `meta.xml` and an `eml.xml` template, as one zip ready to upload to an IPT. Filters: pack, dates, verified only or verified + pending.
 - **Taxonomy** (Admin; reviewers read-only): sensitive species (reason, trade risk, override, two-reviewer rule), synonyms, and merge / split of species.
@@ -142,7 +143,7 @@ dashboard/       its committed production build (served at /dashboard/)
 sw.js            offline cache (app shell + map tiles)
 supabase/schema.sql                       tables, RLS, views, RPCs, storage buckets
 supabase/seed.sql                         generated: node scripts/build-seed.mjs
-supabase/tests/selftest.sql               194 checks with simulated users (rolled back)
+supabase/tests/selftest.sql               214 checks with simulated users (rolled back)
 tests/local-supabase/                     a small local stand-in for Supabase used for end-to-end tests
 supabase/functions/create-order           prices the cart server-side, creates the Razorpay order
 supabase/functions/razorpay-webhook       verifies the payment, writes entitlements
@@ -163,7 +164,7 @@ The tests use a local PostgreSQL 16: load `tests/local-supabase/supabase-stub.sq
   3. Actions → **Supabase setup (database + backend)** → Run workflow.
 - **Option B, SQL Editor:** open `supabase/setup.sql` (schema + catalogue in one file), paste it into Supabase → SQL Editor, and Run.
 
-**Test it.** Paste `supabase/tests/selftest.sql` into the SQL Editor and Run. It runs 194 checks with simulated users: accounts, the sole-Admin rule, sessions, track points, photos, privacy, the review workflow (original ID kept, history, verified records protected), reviewer proposals, purchases and live updates. All its test data is rolled back, so your real data is never touched. Every row should show `ok = true`. The GitHub Action runs the same test after each setup.
+**Test it.** Paste `supabase/tests/selftest.sql` into the SQL Editor and Run. It runs 214 checks with simulated users: accounts, the sole-Admin rule, sessions, track points, photos, privacy, the review workflow (original ID kept, history, verified records protected), reviewer proposals, reviewer reference photos (own-only edits, one cover per species), purchases and live updates. All its test data is rolled back, so your real data is never touched. Every row should show `ok = true`. The GitHub Action runs the same test after each setup.
 
 **2. Auth settings.** In Supabase → Authentication:
 - **URL Configuration → Site URL:** `https://sumit3850.github.io/Herp/app.html`.

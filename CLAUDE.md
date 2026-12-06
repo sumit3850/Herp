@@ -39,6 +39,7 @@ The structure follows the Agama app the owner liked, in HerpWatch's own design, 
 - Unsent data (outbox, the checklist in progress) is stored in IndexedDB first with a localStorage mirror (`U.durSet`/`durGet`/`durPeek` in common.js); the newer copy wins. A `hw-storage-full` event shows a warning.
 - Me → **Save unsent data to a file** writes a JSON file (records and photos); **Restore from a file** reads it back. Use it before clearing a phone.
 - Photos keep their EXIF date and GPS (`U.readExif`); a new single observation takes them while When is still today.
+- **Reviewer photos are the main images** (schema v13): dashboard **Photos** page per pack (counts, "no photo yet", drag-and-drop/multi-upload, resize to 1600 px ~300 KB, credit + licence remembered per reviewer, reorder, one **cover** per species via `species_media.is_cover`, optional `pack_code` for one pack only). The app shows reviewer photos first ("Photo: <credit> · HerpWatch reviewer · licence"), iNaturalist only if fewer than 3; list thumbnails use the cover (`pack_photos(region)`, cached as `hw_covers_<pack>`). Reviewers edit/delete only their own (RLS + storage owner policies); Admin all; audited.
 - `sw.js`: core files must cache or the old version stays active; the shell opens from cache after 3.5 s on a weak signal. Bump `CACHE` on every release.
 
 ## Privacy rules

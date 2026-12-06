@@ -7,10 +7,10 @@ HerpWatch draws its maps from these small TopoJSON files with `assets/hwmap.js`.
 | `IN-AN.topo.json` | `islands` (113 islands; 15 carry HerpWatch island codes such as `IN-AN-I-SAI`, and 9 more have names only), `districts` (`IN-AN-NM`, `IN-AN-SA`, `IN-AN-NI`), `region` (the UT outline) | 37 KB |
 | `IN-XX.topo.json` (the other 35 states/UTs) | `districts` (name), `region` (state code, name) | 1–135 KB |
 | `IN.topo.json` | `states` (code, name), `region` (India outline) | 100 KB |
-| `world.topo.json` | `land` (no political boundaries) | 97 KB |
+| `world.topo.json` | `land` (no political boundaries) | 656 KB (≈190 KB gzipped) |
 | `<ISO2>.topo.json` (238 countries and territories, all but India) | `states` (first-level divisions: ISO 3166-2 `code` such as `BD-C`, name), `region` (the country: ISO 3166-1 code, name, `src: "ne"`) | 2–175 KB, 5 MB in all |
 
-The app precaches `IN-AN`, `IN` and `world` (see `sw.js`). It fetches every other file (states, countries) the first time a pack's map needs it, and the service worker keeps it in the `hw-geo-v1` cache (bump the name in `sw.js` when the outlines change).
+The app precaches `IN-AN`, `IN` and `world` (see `sw.js`). It fetches every other file (states, countries) the first time a pack's map needs it, and the service worker keeps it in the `hw-geo-v2` cache (bump the name in `sw.js` when the outlines change).
 State codes follow the app's region table (`data/seed.js`). Odisha is `IN-OR`.
 
 **Which file a pack draws** (`HWMap.geo.regionFile`, used by every map and by `assets/gbif.js`):
@@ -30,7 +30,7 @@ Countries that cross 180° (Russia, the USA, Fiji, Kiribati, New Zealand's outer
 *India's boundaries.* The package edits OSM's boundaries in the disputed sectors to follow the **Government of India depiction**: Jammu & Kashmir includes PoK, Ladakh includes Gilgit-Baltistan and Aksai Chin, and Arunachal Pradesh is shown as part of India. The authors call these edits a best-effort approximation, not Survey of India data. **This is not an official map of India.** We did not use datameet's Survey-of-India-based shapefiles because GitHub hosts were not reachable from the build machine.
 If the project needs a certified depiction, replace these files with Survey of India / datameet outlines in the same TopoJSON layout. The app does not need any other change.
 
-**World land**: [Natural Earth](https://www.naturalearthdata.com/) 1:50m land, which is public domain. It came through the npm package `world-atlas` 2.0.2 (ISC).
+**World land**: [Natural Earth](https://www.naturalearthdata.com/) 1:10m land, which is public domain. It came through the npm package `world-atlas` 2.0.2 (ISC).
 It is land only, with no country borders, so the World view never draws an international boundary. Polygons south of 58° S (Antarctica) are dropped.
 
 **Other countries and their first-level divisions**: [Natural Earth](https://www.naturalearthdata.com/) 1:10m *Admin 0 – Countries* and
@@ -61,8 +61,9 @@ mapshaper -i districts-high-<state>.geojson name=districts -simplify dp interval
 mapshaper -i states-high.geojson name=states -simplify dp interval=2500 keep-shapes -filter-slivers min-area=1km2 \
   -each "kind='state'" -dissolve + name=region -each "code='IN',name='India',kind='country'" -o format=topojson target=* quantization=50000 IN.topo.json
 # World
-mapshaper -i node_modules/world-atlas/land-50m.json name=land -explode -filter "this.bounds[3] > -58" \
-  -simplify dp interval=15000 keep-shapes -filter-slivers min-area=150km2 -o format=topojson target=* quantization=30000 world.topo.json
+# 3 km simplification keeps real coastlines when the World view is zoomed to a species range (15 km gave triangles)
+mapshaper -i node_modules/world-atlas/land-10m.json name=land -explode -filter "this.bounds[3] > -58" \
+  -simplify dp interval=3000 keep-shapes -filter-slivers min-area=3km2 -o format=topojson target=* quantization=100000 world.topo.json
 ```
 
 The A&N coastline is OSM's, already simplified by the package to about 1–2 km between vertices. It shows the islands clearly at island scale but not at street scale.

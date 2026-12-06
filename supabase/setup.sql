@@ -2861,6 +2861,111 @@ exception when insufficient_privilege then
   raise notice 'Storage policies skipped (%). Add them under Storage → Policies.', sqlerrm;
 end $$;
 
+-- ═══════════════════════════════ v14: share a checklist with the people who were there ═══════════════════════════════
+-- The owner names co-observers by username. Each one sees an invitation; accepting makes THEIR OWN copy of the checklist
+-- (trip + observations, under their account), so every record still belongs to one account and their profile/life list
+-- counts it. Declining or ignoring changes nothing. Photos and the track are not copied.
+alter table public.trips add column if not exists shared_from uuid;
+create table if not exists public.checklist_shares (
+  trip_id     uuid not null references public.trips(id) on delete cascade,
+  user_id     uuid not null references auth.users(id) on delete cascade,     -- the co-observer
+  added_by    uuid not null references auth.users(id) on delete cascade,     -- the checklist owner
+  status      text not null default 'pending' check (status in ('pending','accepted','declined')),
+  copy_trip_id uuid,
+  created_at  timestamptz not null default now(),
+  decided_at  timestamptz,
+  primary key (trip_id, user_id)
+);
+create index if not exists checklist_shares_user_idx on public.checklist_shares(user_id, status);
+alter table public.checklist_shares enable row level security;
+drop policy if exists "shares: see own" on public.checklist_shares;
+create policy "shares: see own" on public.checklist_shares for select using (user_id = auth.uid() or added_by = auth.uid() or public.is_admin());
+grant select on public.checklist_shares to authenticated;   -- writes only through the functions below
+
+create or replace function public.share_checklist(p_trip uuid, p_usernames text[])
+returns table(username text, result text)
+language plpgsql security definer set search_path = public as $$
+declare u text; uid uuid; uname text; n int;
+begin
+  if auth.uid() is null or not public.is_active() then raise exception 'sign in first' using errcode = '42501'; end if;
+  if not exists (select 1 from public.trips where id = p_trip and user_id = auth.uid()) then raise exception 'not your checklist' using errcode = '42501'; end if;
+  if coalesce(array_length(p_usernames, 1), 0) > 30 then raise exception 'at most 30 people per checklist'; end if;
+  foreach u in array coalesce(p_usernames, '{}') loop
+    u := trim(both from regexp_replace(u, '^@', ''));
+    continue when u = '';
+    select id, p.username into uid, uname from public.profiles p where lower(p.username) = lower(u) and p.status = 'approved';
+    if uid is null then username := u; result := 'not_found'; return next; continue; end if;
+    if uid = auth.uid() then username := uname; result := 'self'; return next; continue; end if;
+    insert into public.checklist_shares(trip_id, user_id, added_by) values (p_trip, uid, auth.uid()) on conflict do nothing;
+    get diagnostics n = row_count;
+    username := uname; result := case when n = 1 then 'added' else 'already' end; return next;
+  end loop;
+  -- the people who were there count as observers
+  update public.trips t set observers = greatest(coalesce(t.observers, 1), 1 + (select count(*) from public.checklist_shares s where s.trip_id = p_trip and s.status <> 'declined'))
+    where t.id = p_trip;
+end $$;
+
+create or replace function public.unshare_checklist(p_trip uuid, p_username text) returns void
+language plpgsql security definer set search_path = public as $$
+begin
+  delete from public.checklist_shares s using public.profiles p
+   where s.trip_id = p_trip and s.added_by = auth.uid() and s.status = 'pending' and p.id = s.user_id and lower(p.username) = lower(trim(p_username));
+end $$;
+
+-- the owner: who it is shared with
+create or replace function public.checklist_share_list(p_trip uuid)
+returns table(username text, status text, created_at timestamptz)
+language sql stable security definer set search_path = public as $$
+  select p.username, s.status, s.created_at from public.checklist_shares s join public.profiles p on p.id = s.user_id
+   where s.trip_id = p_trip and s.added_by = auth.uid() order by s.created_at;
+$$;
+
+-- the co-observer: invitations and what they contain (the island / district, never the exact point before accepting)
+create or replace function public.shared_with_me(p_status text default 'pending')
+returns table(trip_id uuid, owner text, status text, started_at timestamptz, duration_min int, distance_km numeric, title text, survey_type text,
+              state_code text, district_code text, island_code text, species jsonb, shared_at timestamptz, copy_trip_id uuid)
+language sql stable security definer set search_path = public as $$
+  select t.id, p.username, s.status, t.started_at, t.duration_min, t.distance_km, t.title, t.survey_type, t.state_code, t.district_code, t.island_code,
+         coalesce((select jsonb_agg(jsonb_build_object('species_id', x.species_id, 'species_text', x.species_text, 'count', x.count, 'mortality', x.mortality) order by x.observed_at)
+                     from public.sightings x where x.trip_id = t.id), '[]'::jsonb),
+         s.created_at, s.copy_trip_id
+    from public.checklist_shares s join public.trips t on t.id = s.trip_id join public.profiles p on p.id = s.added_by
+   where s.user_id = auth.uid() and (p_status is null or s.status = p_status)
+   order by s.created_at desc limit 200;
+$$;
+
+create or replace function public.accept_shared_checklist(p_trip uuid) returns uuid
+language plpgsql security definer set search_path = public as $$
+declare sh public.checklist_shares; t public.trips; nt uuid := gen_random_uuid(); x public.sightings;
+begin
+  if auth.uid() is null or not public.is_active() then raise exception 'sign in first' using errcode = '42501'; end if;
+  select * into sh from public.checklist_shares where trip_id = p_trip and user_id = auth.uid() for update;
+  if sh.trip_id is null then raise exception 'no such invitation' using errcode = 'P0002'; end if;
+  if sh.status = 'accepted' then return sh.copy_trip_id; end if;
+  select * into t from public.trips where id = p_trip;
+  insert into public.trips select * from jsonb_populate_record(null::public.trips, to_jsonb(t) || jsonb_build_object(
+    'id', nt, 'user_id', auth.uid(), 'shared_from', t.id, 'track', '[]'::jsonb, 'status', 'completed', 'created_at', now(), 'updated_at', now()));
+  for x in select * from public.sightings where trip_id = p_trip loop
+    insert into public.sightings select * from jsonb_populate_record(null::public.sightings, to_jsonb(x) || jsonb_build_object(
+      'id', gen_random_uuid(), 'trip_id', nt, 'user_id', auth.uid(), 'photos', '[]'::jsonb, 'review_status', 'pending', 'reviewed_by', null, 'reviewed_at', null,
+      'review_note', '', 'original_species_id', null, 'original_species_text', null, 'duplicate_of', null, 'first_verified_by', null, 'first_verified_at', null,
+      'original_scientific_name', null, 'taxonomy_version', null, 'created_at', now(), 'updated_at', now()));
+  end loop;
+  update public.checklist_shares set status = 'accepted', copy_trip_id = nt, decided_at = now() where trip_id = p_trip and user_id = auth.uid();
+  return nt;
+end $$;
+
+create or replace function public.decline_shared_checklist(p_trip uuid) returns void
+language plpgsql security definer set search_path = public as $$
+begin
+  update public.checklist_shares set status = 'declined', decided_at = now() where trip_id = p_trip and user_id = auth.uid() and status = 'pending';
+end $$;
+
+revoke all on function public.share_checklist(uuid, text[]), public.unshare_checklist(uuid, text), public.checklist_share_list(uuid),
+  public.shared_with_me(text), public.accept_shared_checklist(uuid), public.decline_shared_checklist(uuid) from public, anon;
+grant execute on function public.share_checklist(uuid, text[]), public.unshare_checklist(uuid, text), public.checklist_share_list(uuid),
+  public.shared_with_me(text), public.accept_shared_checklist(uuid), public.decline_shared_checklist(uuid) to authenticated;
+
 
 -- GENERATED by scripts/build-seed.mjs from data/seed.js — re-run the script, do not hand-edit.
 begin;

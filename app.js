@@ -166,13 +166,13 @@ document.addEventListener('visibilitychange', () => { if (document.visibilitySta
 setInterval(() => { if (document.visibilityState === 'visible') refreshLive(); }, 3 * 60 * 1000);
 
 // ───────────────────────── GPS ─────────────────────────
-const fixOf = (p) => ({ lat: p.coords.latitude, lng: p.coords.longitude, acc: p.coords.accuracy, alt: p.coords.altitude, t: p.timestamp });
+const fixOf = (p) => ({ lat: p.coords.latitude, lng: p.coords.longitude, acc: p.coords.accuracy, alt: p.coords.altitude, spd: p.coords.speed, t: p.timestamp });
 const Geo = {
-  wid: null, last: null, subs: new Set(), lock: null, err: '',
+  wid: null, last: null, subs: new Set(), lock: null, err: '', hist: [],
   start(fn) {
     if (fn) this.subs.add(fn);
     if (this.wid != null || !navigator.geolocation) return;
-    this.wid = navigator.geolocation.watchPosition((p) => { this.err = ''; this.last = fixOf(p); this.subs.forEach((f) => f(this.last)); },
+    this.wid = navigator.geolocation.watchPosition((p) => { this.err = ''; this.last = fixOf(p); this.keep(this.last); this.subs.forEach((f) => f(this.last)); },
       (e) => { this.err = e.message; this.subs.forEach((f) => f(null)); }, { enableHighAccuracy: true, maximumAge: 0, timeout: 30000 });
     this.wake();
   },
@@ -192,6 +192,15 @@ const Geo = {
       const t = setTimeout(done, ms);
       this.start(fn);
     });
+  },
+  keep(f) { const now = f.t; this.hist = [...this.hist.filter((x) => now - x.t < 30000), f].slice(-40); },
+  /** the most accurate recent fix for "here": the best of the last 20 s when standing still, the newest when moving (a vehicle) */
+  here(maxAge = 60000) {
+    const now = Date.now(), last = this.last;
+    if (!last || now - last.t > maxAge) return null;
+    const moving = (last.spd ?? 0) > 1.5;
+    const pool = this.hist.filter((x) => now - x.t < (moving ? 4000 : 20000) && U.haversineKm([x.lat, x.lng], [last.lat, last.lng]) * 1000 <= Math.max(25, last.acc));
+    return pool.reduce((b, x) => (x.acc < b.acc ? x : b), last);
   },
   async wake() { try { this.lock = await navigator.wakeLock?.request('screen'); } catch {} },
   once(maxAge = 20000) {
@@ -265,6 +274,7 @@ async function syncNow() {
         for (const ob of item.observations) photos.push(...(await uploadPhotosOf(ob)));
         persist();    // keep uploaded photo URLs if the next step fails
         await api.saveSession({ session: item.session, observations: item.observations, removed: item.removed || [], points: item.points || [], photos });
+        if (item.share_with?.length) { try { const res = await api.shareChecklist(item.id, item.share_with); const miss = res.filter((x) => x.result === 'not_found').map((x) => '@' + x.username); if (miss.length) toast(`No HerpWatch user ${miss.join(', ')}: not shared with them`, 6000); } catch {} }
       } else if (item.kind === 'obs') {
         const photos = await uploadPhotosOf(item.observation);
         persist();
@@ -461,6 +471,16 @@ function elapsed(s) {
 }
 function onSessionFix(f) {
   const s = SES(); if (!s) return;
+  // records keep improving their point for 20 s after the tap, while you stand there
+  if (f && (f.spd ?? 0) <= 1.5) {
+    let better = false;
+    for (const o of s.observations) {
+      if (!(o._ref > f.t) || o.accuracy_m == null || f.acc >= o.accuracy_m) continue;
+      if (o.lat != null && U.haversineKm([o.lat, o.lng], [f.lat, f.lng]) * 1000 > Math.max(40, o.accuracy_m)) continue;
+      Object.assign(o, { lat: +f.lat.toFixed(6), lng: +f.lng.toFixed(6), accuracy_m: Math.round(f.acc), elevation_m: elev(f) ?? o.elevation_m }); better = true;
+    }
+    if (better) saveSES(s, false);
+  }
   if (f && s.track_on !== false && s.status === 'active' && !s.stopped && f.acc <= 60) {
     const p = [+f.lat.toFixed(6), +f.lng.toFixed(6)], prev = s.track[s.track.length - 1];
     const d = prev ? U.haversineKm(prev, p) * 1000 : 1e9;
@@ -492,7 +512,7 @@ function renderChecklist() {
   el.innerHTML = `
     <div class="rectop">
       <div class="rt1">
-        <b class="mono" id="r-timer">${mmss(elapsed(s))}</b><b class="mono" id="r-km">${s.track_on === false ? 'Route off' : dist(U.trackKm(s.track))}</b><span class="acc" id="r-gps">GPS…</span>
+        <b class="mono" id="r-timer">${mmss(elapsed(s))}</b><b class="mono" id="r-km">${s.track_on === false ? 'Route off' : dist(U.trackKm(s.track))}</b><button class="acc" id="r-gps" aria-label="GPS accuracy">GPS…</button>
         <button class="ses-loc" id="r-loc">${I('map-pin')}<span id="r-locname">${esc(s.location_name || regionName(s.island_code || s.district_code || s.state_code) || 'Locating…')}</span></button>
         <button class="btn primary rt-stop" id="r-stop">Stop</button>
       </div>
@@ -539,6 +559,10 @@ function renderChecklist() {
     saveSES(x); renderChecklist();
   };
   $('r-stop').onclick = askStop;
+  $('r-gps').onclick = () => openSheet(`<h3>GPS accuracy</h3>
+    <p style="margin:8px 0">The number is how far off your phone thinks it could be. HerpWatch always asks for the most precise position, keeps the best reading of the last 20 seconds, and each record keeps improving its point for 20 seconds after you tap.</p>
+    <p class="lab2">What to expect from a phone</p><ul class="small" style="margin:4px 0 10px;padding-left:18px"><li>Open sky: about ±3–5 m</li><li>Forest, valleys, near buildings: ±10–30 m</li><li>±1–2 m needs a survey-grade (RTK) receiver; phones can't do that alone</li></ul>
+    <p class="lab2">For the best fix</p><ul class="small" style="margin:4px 0 0;padding-left:18px"><li>Allow <b>precise</b> location for this app (Android: Location › Google Location Accuracy on; iPhone: Precise Location on)</li><li>Stand still in the open for 10–20 seconds before tapping</li><li>Keep the screen on during a checklist; turn off battery saver</li></ul>`);
   $('r-track').onclick = () => {
     const x = SES(); x.track_on = x.track_on === false; saveSES(x);
     $('r-track').className = 'ses-ic ' + (x.track_on ? 'on' : 'off'); $('r-track').setAttribute('aria-pressed', x.track_on); paintLive(x, Geo.last);
@@ -619,8 +643,8 @@ function applyFilter() {
   const qa = $('r-addq'); if (qa) { qa.classList.toggle('hidden', !q || (shown && q.length < 3)); qa.innerHTML = `${I('plus')} Add “${esc(REC.q.trim())}”${shown ? '' : ' (not on this pack)'}`; }
 }
 function newEntry(x, patch) {
-  const f = Geo.last && Date.now() - Geo.last.t < 60000 ? Geo.last : null;
-  const o = { id: U.uid(), trip_id: x.id, species_id: null, species_text: '', count: 1, observed_at: new Date().toISOString(),
+  const f = Geo.here();
+  const o = { id: U.uid(), _ref: Date.now() + 20000, trip_id: x.id, species_id: null, species_text: '', count: 1, observed_at: new Date().toISOString(),
     lat: f ? +f.lat.toFixed(6) : x.lat, lng: f ? +f.lng.toFixed(6) : x.lng, accuracy_m: f ? Math.round(f.acc) : x.start_accuracy_m, elevation_m: f ? elev(f) : x.start_elevation_m,
     location_name: x.location_name || '', state_code: x.state_code, district_code: x.district_code, island_code: x.island_code, region_code: x.region_code || x.state_code || null,
     id_confidence: 'certain', evidence: 'direct', mortality: '', origin: 'wild', sex: '', life_stage: '', habitat: '', microhabitat: '', behaviour: '', activity: '', weather: x.weather || '',
@@ -738,7 +762,7 @@ function editCount(key, r) {
 function paintLive(s, f) {
   if (S.view !== 'submit' || !$('r-km')) return;
   $('r-km').textContent = s.track_on === false ? 'Route off' : dist(U.trackKm(s.track));
-  const a = f ? Math.round(f.acc) : null;
+  const h = f ? Geo.here() || f : null, a = h ? Math.round(h.acc) : null;
   $('r-gps').className = 'acc ' + (a == null ? 'poor' : a <= 10 ? 'good' : a <= 30 ? 'ok' : 'poor');
   $('r-gps').textContent = a == null ? (Geo.err ? 'No GPS' : 'GPS…') : `±${a} m`;
   if (recMap?.m && f) { recMap.line.setLatLngs(s.track); recMap.me ? recMap.me.setLatLng([f.lat, f.lng]) : (recMap.me = L.circleMarker([f.lat, f.lng], { radius: 7, color: '#fff', weight: 2, fillColor: '#0b77d4', fillOpacity: 1 }).addTo(recMap.m)); }
@@ -755,7 +779,7 @@ function askStop() {
     const x = SES();
     if (x.status === 'paused') { x.paused_ms = (x.paused_ms || 0) + (Date.now() - new Date(x.paused_at)); x.paused_at = null; }
     x.status = 'active'; x.ended_at = new Date().toISOString(); x.stopped = true;
-    x.manual_min = Math.round(elapsed({ ...x, status: 'paused', paused_at: x.ended_at }) / 60000); x.manual_km = +U.trackKm(x.track).toFixed(2);
+    x.manual_min = Math.round(elapsed({ ...x, status: 'paused', paused_at: x.ended_at }) / 60000); x.manual_km = x.track_on === false ? null : +U.trackKm(x.track).toFixed(2);
     saveSES(x); Geo.stop(onSessionFix); closeSheet(); renderSubmit();
   };
 }
@@ -780,10 +804,9 @@ function renderReview() {
         <div><label for="rv-km">${miles() ? 'Miles' : 'Km'}</label><div class="rv-box"><input id="rv-km" type="number" min="0" step="0.01" inputmode="decimal" ${s.track_on === false ? 'placeholder="Route off: type it"' : ''} value="${s.manual_km == null ? '' : miles() ? (s.manual_km * 0.621371).toFixed(2) : s.manual_km}">${I('route')}</div></div>
       </div>
     </div>
-    <p style="margin:18px 0 10px">Are you submitting a complete checklist of the reptiles and amphibians you were able to identify?</p>
-    <div class="pillseg" id="rv-comp"><button data-c="1" class="${s.complete ? 'on' : ''}">Yes</button><button data-c="0" class="${s.complete ? '' : 'on'}">No</button></div>
     <div class="fld" style="margin-top:14px"><label for="rv-wx">Weather</label><select id="rv-wx"><option value="">—</option>${WEATHER.map((w) => `<option ${w === s.weather ? 'selected' : ''}>${w}</option>`).join('')}</select></div>
     <button class="rv-comment" id="rv-cm">${I('message-square')} ${s.notes ? esc(s.notes.slice(0, 80)) + (s.notes.length > 80 ? '…' : '') : 'Add comments'}</button>
+    <button class="rv-comment rv-share" id="rv-sh">${I('user-plus')} ${(s.share_with || []).length ? `Shared with ${(s.share_with || []).map((u) => '@' + esc(u)).join(', ')}` : 'Share with the people who were there'}</button>
     <div class="row" style="justify-content:space-between;margin-top:18px"><h2 style="margin:0">${list.length} species</h2><button class="btn" id="rv-edit">Edit</button></div>
     <div class="scroll" style="margin-top:8px">${list.map((o) => { const e = num[o.species_id]; const sp = byId(o.species_id); return `<div class="sp rvsp ${isEnd(e?.tag) ? 'end' : ''}" data-i="${s.observations.indexOf(o)}"><span class="nm"><b>${esc(sp ? sp.common : o.species_text)}</b>${e?.tag ? `<span class="tag">${e.tag}</span>` : ''}<i>${esc(sp?.sci || '')}</i></span>${o.mortality === 'roadkill' ? `<span class="rvpm"><span class="rkdead">Road-killed</span><b class="cntv">1</b></span>` : `<span class="rvpm"><button class="rvm" aria-label="One less">${I('minus')}</button><b class="cntv">${o._x ? 'X' : o.count}${o.evidence === 'call' ? ' <span class="hd">H</span>' : ''}</b><button class="rvp" aria-label="One more">${I('plus')}</button></span>`}</div>`; }).join('') || '<div class="empty">No species. You can still submit it: a survey that found nothing is useful data.</div>'}</div>
     <div class="ses-bar"><button class="ses-ic" id="rv-back" aria-label="Back to the checklist">${I('chevron-right', 'rot-left')}</button><span class="grow"></span><button class="btn primary ses-stop" id="rv-go">Submit</button></div>
@@ -795,7 +818,7 @@ function renderReview() {
   $('rv-min').onchange = (e) => upd((x) => (x.manual_min = e.target.value === '' ? null : Math.max(0, +e.target.value)));
   $('rv-km').onchange = (e) => upd((x) => (x.manual_km = e.target.value === '' ? null : Math.max(0, miles() ? +e.target.value / 0.621371 : +e.target.value)));
   $('rv-wx').onchange = (e) => upd((x) => (x.weather = e.target.value));
-  $('rv-comp').onclick = (e) => { const b = e.target.closest('[data-c]'); if (!b) return; upd((x) => (x.complete = b.dataset.c === '1')); renderReview(); };
+  $('rv-sh').onclick = () => pickSharers(SES().share_with || [], (list) => { upd((x) => { x.share_with = list; x.observers = Math.max(x.observers || 1, 1 + list.length); }); renderReview(); });
   $('rv-cm').onclick = () => {
     openSheet(`<h3>Comments</h3><textarea id="rn-t" rows="5" style="margin-top:10px">${esc(SES().notes || '')}</textarea><button class="btn primary btn-block" id="rn-s" style="margin-top:10px">Save</button>`);
     $('rn-s').onclick = () => { upd((x) => (x.notes = $('rn-t').value.trim())); closeSheet(); renderReview(); };
@@ -904,6 +927,47 @@ async function loadRescues() {
 
 // ═════════════════════════ CHECKLISTS (not submitted / submitted) ═════════════════════════
 const CK = { tab: 'up' };
+/** choose co-observers by username (friends you follow are suggested) */
+function pickSharers(initial, done) {
+  let list = [...initial];
+  let friends = (U.lsGet('hw_following_' + (ownerId() || ''), []) || []).map((f) => f.username || f).filter(Boolean);
+  if (isOnline() && S.me && !S.me.guest) api.following().then((l) => { U.lsSet('hw_following_' + ownerId(), l); friends = l.map((f) => f.username).filter(Boolean); if ($('shr-sug')) draw(); }).catch(() => {});
+  const draw = () => {
+    $('shr-chips').innerHTML = list.map((u) => `<span class="uchip">@${esc(u)}<button data-rm="${esc(u)}" aria-label="Remove ${esc(u)}">${I('x')}</button></span>`).join('') || '<span class="small muted">Nobody yet</span>';
+    const sug = friends.filter((u) => !list.includes(u));
+    $('shr-sug').innerHTML = sug.length ? `<p class="lab2" style="margin-top:12px">People you follow</p>${sug.slice(0, 20).map((u) => `<button class="chip" data-add="${esc(u)}">@${esc(u)}</button>`).join(' ')}` : '';
+  };
+  openSheet(`<h3>Share with the people who were there</h3>
+    <p class="small muted" style="margin:4px 0 10px">Type their HerpWatch username. Each gets an invitation; when they accept, the checklist is added to their own lists and profile. Photos and your route are not shared.</p>
+    <div class="row" style="gap:8px"><input id="shr-in" class="grow" placeholder="username" autocomplete="off" autocapitalize="none" spellcheck="false"><button class="btn" id="shr-add">${I('plus')} Add</button></div>
+    <div id="shr-chips" class="uchips"></div><div id="shr-sug"></div>
+    <button class="btn primary btn-block" id="shr-ok" style="margin-top:14px">Done</button>`);
+  const add = (u) => { u = (u || '').trim().replace(/^@/, ''); if (!u) return; if (u === S.me?.username) return toast('That is you'); if (!list.includes(u)) list.push(u); $('shr-in').value = ''; draw(); };
+  $('shr-add').onclick = () => add($('shr-in').value);
+  $('shr-in').onkeydown = (e) => { if (e.key === 'Enter' || e.key === ',' || e.key === ' ') { e.preventDefault(); add($('shr-in').value); } };
+  $('sheetbody').onclick = (e) => { const rm = e.target.closest('[data-rm]'), ad = e.target.closest('[data-add]'); if (rm) { list = list.filter((u) => u !== rm.dataset.rm); draw(); } if (ad) add(ad.dataset.add); };
+  $('shr-ok').onclick = () => { add($('shr-in').value); closeSheet(); done(list); };
+  draw(); setTimeout(() => $('shr-in')?.focus(), 50);
+}
+let SHARED_IN = null;
+async function loadSharedIn() {
+  if (!S.me || S.me.guest || !isOnline()) return;
+  try { const l = await api.sharedWithMe('pending'); const changed = JSON.stringify(l) !== JSON.stringify(SHARED_IN); SHARED_IN = l; if (changed && ['checklists', 'home'].includes(S.view)) rerender(); } catch {}
+}
+function sharedInHtml() {
+  if (!SHARED_IN?.length) return '';
+  return `<h2 style="margin-top:4px">Shared with you</h2><div class="card">${SHARED_IN.map((x) => {
+    const sp = (x.species || []).filter((o) => o.mortality !== 'roadkill'), n = new Set(sp.map((o) => o.species_id || o.species_text)).size;
+    const where = [regionName(x.island_code), regionName(x.district_code)].filter(Boolean).join(', ');
+    const names = sp.slice(0, 4).map((o) => esc(byId(o.species_id)?.common || o.species_text || '')).join(', ') + (sp.length > 4 ? '…' : '');
+    return `<div class="shin"><div class="grow"><b>@${esc(x.owner)}</b> added you to a checklist<br><span class="small muted">${fmtDate(x.started_at)}${where ? ' · ' + esc(where) : ''} · ${n} species${names ? ': ' + names : ''}</span></div>
+      <div class="row" style="gap:6px;flex:none"><button class="btn" data-dec="${esc(x.trip_id)}">Decline</button><button class="btn primary" data-acc="${esc(x.trip_id)}">Add to my lists</button></div></div>`;
+  }).join('')}</div>`;
+}
+function wireSharedIn(el) {
+  el.querySelectorAll('[data-acc]').forEach((b) => (b.onclick = async () => { b.disabled = true; try { await api.acceptShared(b.dataset.acc); toast('Added to your checklists and life list'); SHARED_IN = SHARED_IN.filter((x) => x.trip_id !== b.dataset.acc); await loadMine(); rerender(); } catch (e) { b.disabled = false; toast(HW.isNetError(e) ? 'No connection. Try again online.' : e.message, 5000); } }));
+  el.querySelectorAll('[data-dec]').forEach((b) => (b.onclick = async () => { try { await api.declineShared(b.dataset.dec); SHARED_IN = SHARED_IN.filter((x) => x.trip_id !== b.dataset.dec); rerender(); } catch (e) { toast(e.message, 5000); } }));
+}
 function renderChecklists() {
   const el = $('cks'), all = allMyObs(), ses = allMySessions(), live = SES();
   const local = ses.filter((s) => s._pending), up = ses.filter((s) => !s._pending);
@@ -913,6 +977,7 @@ function renderChecklists() {
   const rescues = U.lsGet('hw_rescues_' + (ownerId() || 'guest'), []);
   const nT = ses.length + (live ? 1 : 0);
   el.innerHTML = `<h1 class="page">${nT} ${nT === 1 ? 'trip' : 'trips'}</h1><p class="small muted" style="margin:2px 2px 0">Your checklists, single observations and rescues</p>
+    ${sharedInHtml()}
     <div class="pillseg" style="margin:12px 0"><button data-t="phone" class="${CK.tab === 'phone' ? 'on' : ''}">Not submitted${local.length + (live ? 1 : 0) ? ` (${local.length + (live ? 1 : 0)})` : ''}</button><button data-t="up" class="${CK.tab === 'up' ? 'on' : ''}">Submitted</button></div>
     ${CK.tab === 'phone' && live ? `<button class="ckrow" id="ck-live"><span class="sptile live"><b>${live.observations.length}</b><small>species</small></span><span class="grow"><span class="t">${fmtDate(live.started_at)} <span class="muted">${fmtTime(live.started_at)}</span></span><br><span class="s warn">${live.stopped ? 'Ready to submit' : 'In progress'}</span></span>${I('chevron-right')}</button>` : ''}
     ${rows.map((s) => `<button class="ckrow" data-ses="${esc(s.id)}"><span class="sptile ${s._pending ? 'local' : ''}"><b>${s._n ?? nSp(s.id)}</b><small>species</small></span>
@@ -925,6 +990,7 @@ function renderChecklists() {
   el.querySelectorAll('.pillseg [data-t]').forEach((b) => (b.onclick = () => { CK.tab = b.dataset.t; renderChecklists(); }));
   $('ck-live') && ($('ck-live').onclick = () => show('submit'));
   el.querySelectorAll('[data-ses]').forEach((b) => (b.onclick = () => openSessionDetail(b.dataset.ses)));
+  wireSharedIn(el); if (!renderChecklists._t || Date.now() - renderChecklists._t > 60000) { renderChecklists._t = Date.now(); loadSharedIn(); }
   el.querySelectorAll('[data-obs]').forEach((b) => (b.onclick = () => openObsDetail(b.dataset.obs)));
   el.querySelectorAll('[data-x]').forEach((b) => (b.onclick = () => (b.dataset.x === 'inat' ? exportInat(all) : exportMine(b.dataset.x, all))));
   el.querySelectorAll('[data-rescue]').forEach((b) => (b.onclick = () => openRescue(rescues.find((r) => r.id === b.dataset.rescue))));
@@ -1234,7 +1300,7 @@ function sessionPayload(s, status) {
       location_name: s.location_name || '', region_code: s.region_code || s.state_code || null, state_code: s.state_code, district_code: s.district_code, island_code: s.island_code,
       weather: s.weather || '', notes: s.notes || '',
     },
-    observations: s.observations.map(({ _quick, ...o }) => o), removed: s.removed || [], points: s.points,
+    observations: s.observations.map(({ _quick, _ref, ...o }) => o), removed: s.removed || [], points: s.points, share_with: s.share_with || [],
   };
 }
 
@@ -1689,6 +1755,7 @@ async function openSessionDetail(id) {
       <dt>Observers</dt><dd>${s.observers || 1}</dd>${s.weather ? `<dt>Weather</dt><dd>${esc(s.weather)}</dd>` : ''}<dt>Complete list</dt><dd>${s.complete ? 'Yes' : 'No'}</dd>${s.notes ? `<dt>Notes</dt><dd>${esc(s.notes)}</dd>` : ''}</dl>
     <h4 style="margin-top:14px">${obs.length} observation${obs.length === 1 ? '' : 's'}</h4><div class="card" style="margin-top:6px">${obs.map(obsRow).join('') || '<div class="empty small">None</div>'}</div>
     <button class="btn primary btn-block" id="sd-share" style="margin-top:14px">${I('image')} Share as an image</button>
+    ${s._pending || s.shared_from ? '' : `<button class="btn btn-block" id="sd-co" style="margin-top:8px">${I('user-plus')} Share with co-observers</button><p class="small muted" id="sd-colist" style="margin:6px 2px 0"></p>`}
     <div class="row" style="gap:8px;margin-top:8px"><button class="btn btn-ghost grow" id="sd-gpx">${I('download')} GPX track</button>${obs.every((o) => o.review_status !== 'verified') ? `<button class="btn btn-ghost" id="sd-del" style="color:var(--red)">${I('trash-2')} Delete</button>` : ''}</div>`);
   let track = s.track || [];
   const pending = outbox().find((x) => x.kind === 'session' && x.id === id);
@@ -1697,6 +1764,16 @@ async function openSessionDetail(id) {
   if ($('sesmap')) drawMap('sesmap', track, obs.filter((o) => o.lat != null).map((o) => ({ lat: o.lat, lng: o.lng, label: spName(o) })));
   $('sheetbody').querySelectorAll('[data-obs]').forEach((b) => (b.onclick = () => openObsDetail(b.dataset.obs)));
   $('sd-share').onclick = () => shareChecklistImage(s, obs);
+  if ($('sd-co')) {
+    const paintCo = (l) => { if ($('sd-colist')) $('sd-colist').textContent = l.length ? 'Shared with ' + l.map((x) => `@${x.username} (${x.status === 'accepted' ? 'added' : x.status === 'declined' ? 'declined' : 'invited'})`).join(', ') : ''; };
+    if (isOnline()) api.checklistShares(id).then(paintCo).catch(() => {});
+    $('sd-co').onclick = () => pickSharers([], async (list) => {
+      if (!list.length) return;
+      try { const res = await api.shareChecklist(id, list); const miss = res.filter((x) => x.result === 'not_found').map((x) => '@' + x.username);
+        toast(miss.length ? `Shared. No HerpWatch user ${miss.join(', ')}.` : 'Shared: they will see it in their Trips', 5000); paintCo(await api.checklistShares(id)); }
+      catch (e) { toast(HW.isNetError(e) ? 'No connection. Try again online.' : e.message, 5000); }
+    });
+  }
   $('sd-gpx').onclick = () => {
     const pts = pending?.points?.length ? pending.points : track.map(([lat, lng]) => ({ lat, lng }));
     const gpx = `<?xml version="1.0" encoding="UTF-8"?>\n<gpx version="1.1" creator="HerpWatch" xmlns="http://www.topografix.com/GPX/1/1"><trk><name>${esc(s.title || SURVEY_TYPES[s.survey_type])}</name><trkseg>${pts.map((p) => `<trkpt lat="${p.lat}" lon="${p.lng}">${p.elevation_m != null ? `<ele>${p.elevation_m}</ele>` : ''}${p.t ? `<time>${p.t}</time>` : ''}</trkpt>`).join('')}</trkseg></trk>${obs.filter((o) => o.lat != null).map((o) => `<wpt lat="${o.lat}" lon="${o.lng}"><time>${o.observed_at}</time><name>${esc(spName(o))}</name></wpt>`).join('')}</gpx>`;
@@ -2119,7 +2196,7 @@ function drawRange(s, ext, pub) {
       m.points('gbif', r.kept.map((k) => ({ lat: k.lat, lng: k.lng, color: k._out ? OUT_C : GBIF_C, hollow: k._out,
         html: `<b>GBIF record</b><br>${k.year || 'Year not given'} · ${esc(basis[k.basis] || k.basis || '')}${k.dataset ? `<br><span style="opacity:.75">${esc(String(k.dataset).slice(0, 80))}</span>` : ''}${k._out ? '<br><b>Outside the range in this pack’s checklist: possibly an old name or a misidentification</b>' : ''}<br><a href="https://www.gbif.org/occurrence/${encodeURIComponent(k.id)}" target="_blank" rel="noopener">View on GBIF</a>` })), { r: 4.5 });
       m.setCredit(r.credit);
-      if (world && r.kept.length) m.fit(r.kept, { pad: 28, minKm: 2500 });
+      if (world && r.kept.length) m.fit(r.kept, { pad: 28, minKm: 4500 });
       sum = world ? r.summary.replace('GBIF records checked', 'GBIF records worldwide checked') : r.summary;
       paintLeg();
     }).catch(() => { sum = 'GBIF records could not be loaded (offline?).'; paintLeg(); });
@@ -2220,7 +2297,7 @@ $('forgot').onclick = async () => {
 async function afterLogin() {
   S.region = U.lsGet('hw_region', PACK());
   await Promise.all([loadUser(), loadChecklist(PACK()), loadMine()]);
-  if (isOnline() && S.me && !S.me.guest) api.touchLastSeen();   // "last active" on the dashboard (the server writes at most every 10 min)
+  if (isOnline() && S.me && !S.me.guest) { api.touchLastSeen(); loadSharedIn(); }   // "last active" on the dashboard (the server writes at most every 10 min)
   refreshPackList(); loadPackEntries(PACK()).then(() => { if (S.view === 'explore') renderExplore(); });
   syncNow(); startLive();
   api.dbVersion().then((v) => { S.dbv = v; if (v < 5 && S.view === 'me') renderMe(); }).catch(() => {});

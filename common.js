@@ -488,6 +488,13 @@
     /** snake rescue log (private to the rescuer) */
     async saveRescue(r) { need(); const m = await me(); ok(await sb.from('rescues').upsert({ ...pick(r, ['id', 'species_id', 'species_text', 'count', 'rescued_at', 'lat', 'lng', 'accuracy_m', 'location_name', 'state_code', 'district_code', 'island_code', 'situation', 'outcome', 'release_lat', 'release_lng', 'release_place', 'released_at', 'notes', 'photos']), user_id: m.id })); },
     // ── friends & bookmarks (database v10; older databases just return nothing) ──
+    // ── v14: share a checklist with the people who were there ──
+    async shareChecklist(trip, usernames) { need(); return ok(await sb.rpc('share_checklist', { p_trip: trip, p_usernames: usernames })); },
+    async unshareChecklist(trip, username) { need(); ok(await sb.rpc('unshare_checklist', { p_trip: trip, p_username: username })); },
+    async checklistShares(trip) { need(); return ok(await sb.rpc('checklist_share_list', { p_trip: trip })); },
+    async sharedWithMe(status = 'pending') { need(); const r = await sb.rpc('shared_with_me', { p_status: status }); return r.error ? [] : r.data; },
+    async acceptShared(trip) { need(); return ok(await sb.rpc('accept_shared_checklist', { p_trip: trip })); },
+    async declineShared(trip) { need(); ok(await sb.rpc('decline_shared_checklist', { p_trip: trip })); },
     async follow(username) { need(); return ok(await sb.rpc('follow_user', { p_username: username })); },
     async unfollow(username) { need(); ok(await sb.rpc('unfollow_user', { p_username: username })); },
     async following() { need(); const r = await sb.rpc('my_following'); return r.error ? [] : r.data; },

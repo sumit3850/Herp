@@ -33,6 +33,7 @@ declare
   OB uuid := '00000000-0000-4000-8000-00000000f007';  -- (v13) plain observer
   M1 uuid := '00000000-0000-4000-8000-000000130001'; M2 uuid := '00000000-0000-4000-8000-000000130002'; M3 uuid := '00000000-0000-4000-8000-000000130003';
   ph_sp text; other_reg text;
+  T14 uuid := '00000000-0000-4000-8000-000000140001'; c14 uuid;   -- (v14) shared checklist
   claims_anon constant text := '{"role":"anon"}';
 begin
   begin  -- everything below is undone by the exception at the end
@@ -1080,6 +1081,59 @@ begin
       r := r || jsonb_build_object('a','18 v13 photos','t','storage: a reviewer deletes their own file','ok', n = 1,'d', n || ' deleted');
       reset role;
     exception when others then reset role; r := r || jsonb_build_object('a','18 v13','t','v13 checks','ok', false,'d', sqlerrm); end;
+
+
+    -- ── v14: share a checklist with co-observers ──
+    begin
+      reset role;
+      perform set_config('request.jwt.claims', '', true); perform set_config('request.jwt.claim.sub', '', true);
+      update public.profiles set status = 'approved' where id in (OB, R2);
+      perform set_config('request.jwt.claims', json_build_object('sub', OB, 'role', 'authenticated')::text, true);
+      perform set_config('request.jwt.claim.sub', OB::text, true);
+      set local role authenticated;
+      insert into public.trips (id, user_id, region_code, started_at, duration_min, observers) values (T14, OB, g_region, now() - interval '2 hours', 60, 1);
+      insert into public.sightings (id, trip_id, user_id, species_id, species_text, count, lat, lng) values
+        (gen_random_uuid(), T14, OB, any_sp, '', 3, 11.6, 92.7), (gen_random_uuid(), T14, OB, null, 'unidentified skink', 1, 11.6, 92.7);
+      select jsonb_object_agg(x.username, x.result) into j from public.share_checklist(T14, array['hwtest_rev2', '@HWTEST_REV2', 'no_such_user_x', 'hwtest_obs']) x;
+      r := r || jsonb_build_object('a','19 v14 share','t','the owner shares a checklist by username (unknown names and self are reported, not added)','ok',
+        j->>'hwtest_rev2' in ('added','already') and j->>'no_such_user_x' = 'not_found' and j->>'hwtest_obs' = 'self','d', j::text);
+      reset role;
+      select observers into n from public.trips where id = T14;
+      r := r || jsonb_build_object('a','19 v14 share','t','co-observers count as observers','ok', n = 2,'d', n || ' observers');
+      -- someone else cannot share it
+      perform set_config('request.jwt.claims', json_build_object('sub', F, 'role', 'authenticated')::text, true);
+      perform set_config('request.jwt.claim.sub', F::text, true);
+      set local role authenticated;
+      begin
+        perform public.share_checklist(T14, array['hwtest_rev2']);
+        r := r || jsonb_build_object('a','19 v14 share','t','only the owner can share a checklist','ok', false,'d', 'shared');
+      exception when others then r := r || jsonb_build_object('a','19 v14 share','t','only the owner can share a checklist','ok', true,'d', sqlerrm); end;
+      select count(*) into n from public.shared_with_me('pending');
+      r := r || jsonb_build_object('a','19 v14 share','t','people it was not shared with see no invitation','ok', n = 0,'d', n || ' rows');
+      begin
+        perform public.accept_shared_checklist(T14);
+        r := r || jsonb_build_object('a','19 v14 share','t','people it was not shared with cannot accept it','ok', false,'d', 'accepted');
+      exception when others then r := r || jsonb_build_object('a','19 v14 share','t','people it was not shared with cannot accept it','ok', true,'d', sqlerrm); end;
+      reset role;
+      -- the co-observer sees it and accepts: their own copy
+      perform set_config('request.jwt.claims', json_build_object('sub', R2, 'role', 'authenticated')::text, true);
+      perform set_config('request.jwt.claim.sub', R2::text, true);
+      set local role authenticated;
+      select count(*), max(jsonb_array_length(species)) into n, n2 from public.shared_with_me('pending') where trip_id = T14;
+      r := r || jsonb_build_object('a','19 v14 share','t','the co-observer sees the invitation with its species','ok', n = 1 and n2 = 2,'d', n || ' / ' || n2);
+      c14 := public.accept_shared_checklist(T14);
+      select count(*) into n from public.trips where id = c14 and user_id = R2 and shared_from = T14;
+      select count(*) into n2 from public.sightings where trip_id = c14 and user_id = R2 and review_status = 'pending';
+      r := r || jsonb_build_object('a','19 v14 share','t','accepting makes the co-observer''s own copy (checklist + observations, pending review)','ok', n = 1 and n2 = 2,'d', n || ' trip, ' || n2 || ' obs');
+      r := r || jsonb_build_object('a','19 v14 share','t','accepting twice does not copy twice','ok', public.accept_shared_checklist(T14) = c14,'d', '');
+      begin
+        update public.trips set notes = 'hijack' where id = T14; get diagnostics n = row_count;
+        r := r || jsonb_build_object('a','19 v14 share','t','the co-observer cannot change the owner''s checklist','ok', n = 0,'d', n || ' rows');
+      exception when others then r := r || jsonb_build_object('a','19 v14 share','t','the co-observer cannot change the owner''s checklist','ok', true,'d', sqlerrm); end;
+      reset role;
+      select count(*) into n from public.sightings where trip_id = T14 and user_id = OB;
+      r := r || jsonb_build_object('a','19 v14 share','t','the owner''s records stay theirs','ok', n = 2,'d', n || ' obs');
+    exception when others then reset role; r := r || jsonb_build_object('a','19 v14','t','v14 checks','ok', false,'d', sqlerrm); end;
 
     raise exception 'HW_SELFTEST_DONE';
   exception when others then

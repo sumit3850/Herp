@@ -180,7 +180,7 @@ async function rest(req, res, name, url) {
           from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname = 'public' and p.proname = $1 limit 1`, [fn])).rows[0];
         if (!sig) throw Object.assign(new Error(`Could not find the function public.${fn} in the schema cache`), { code: 'PGRST202' });
         const args = [], vals = [];
-        (sig.proargnames || []).forEach((a, i) => { if (body && a in body) { vals.push(body[a] !== null && typeof body[a] === 'object' ? JSON.stringify(body[a]) : body[a]); args.push(`${q(a)} => $${vals.length}::${sig.types[i]}`); } });
+        (sig.proargnames || []).forEach((a, i) => { if (body && a in body) { vals.push(Array.isArray(body[a]) && sig.types[i].endsWith('[]') ? body[a] : body[a] !== null && typeof body[a] === 'object' ? JSON.stringify(body[a]) : body[a]); args.push(`${q(a)} => $${vals.length}::${sig.types[i]}`); } });
         const call = `public.${q(fn)}(${args.join(', ')})`;
         const r = sig.proretset ? await c.query(`select coalesce(jsonb_agg(to_jsonb(t)), '[]') as v from ${call} t`, vals) : await c.query(`select to_jsonb(${call}) as v`, vals);
         return { status: 200, data: r.rows[0].v };
